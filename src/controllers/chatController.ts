@@ -7,7 +7,7 @@ import { deductTokens, checkBalance } from '../services/tokenService.js'; // Add
 
 export const chatWithAI = async (req: Request, res: Response): Promise<void> => {
     try {
-        const { message, language } = req.body;
+        const { message, language, nativeLanguage } = req.body;
         // @ts-ignore
         const userId = req.auth.userId;
 
@@ -34,12 +34,34 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
         const user = await User.findOne({ googleId: userId });
         const targetLang = language || user?.targetLanguage || 'General';
 
-        // 1. Get or create conversation for this language
-        let conversation = await Conversation.findOne({ userId, language: targetLang });
-
         // User data already fetched above
         const userName = user?.displayName || 'Student';
-        const nativeLang = user?.nativeLanguage || 'English';
+        // Use provided nativeLanguage or fallback to user profile or English
+        // IMPORTANT: If user has NO nativeLanguage set in profile, we default to English. 
+        // This handles old users. New users should probably set this on onboarding.
+        const nativeLang = nativeLanguage || user?.nativeLanguage || 'English';
+
+        // 1. Get or create conversation for this language PAIR
+        let conversation = await Conversation.findOne({ userId, language: targetLang, nativeLanguage: nativeLang });
+
+        // Try finding one with NO nativeLanguage (Old Legacy Chat) if above fails and nativeLang is Default 'English'
+        if (!conversation && nativeLang === 'English') {
+            // This handles the migration case where old chats have undefined nativeLanguage
+            // We might want to "claim" it as English or just leave it. 
+            // For now, let's treat it as a new distinct chat if we want "English -> Target" to be explicit.
+            // But user complained "Old chats not loading".
+            // If I have an old chat `{ userId, language: 'Turkish' }` (no nativeLang)
+            // And now I search `{ userId, language: 'Turkish', nativeLanguage: 'English' }`, I won't find it.
+            // I should try searching for `nativeLanguage: { $exists: false }` maybe?
+            // Let's check if there is an old chat to migrate.
+            const oldConversation = await Conversation.findOne({ userId, language: targetLang, nativeLanguage: { $exists: false } });
+            if (oldConversation) {
+                // Migrate it!
+                oldConversation.nativeLanguage = 'English'; // Assume English for legacy
+                await oldConversation.save();
+                conversation = oldConversation;
+            }
+        }
 
         // Get Progress Context SPECIFIC to this language
         const progress = user?.languageProgress?.get(targetLang) as { xp: number, level: number, streak: number, currentUnit?: number, currentLesson?: number } | undefined || { currentUnit: 0, currentLesson: 0, level: 1 };
@@ -105,9 +127,9 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
         const aiMsg = { role: 'assistant', content: aiResponse, timestamp: new Date() };
 
         await Conversation.findOneAndUpdate(
-            { userId, language: targetLang },
+            { userId, language: targetLang, nativeLanguage: nativeLang },
             {
-                $setOnInsert: { userId, language: targetLang },
+                $setOnInsert: { userId, language: targetLang, nativeLanguage: nativeLang },
                 $push: { messages: { $each: [userMsg, aiMsg] } }
             },
             { upsert: true, new: true, setDefaultsOnInsert: true }
@@ -124,15 +146,23 @@ export const getChatHistory = async (req: Request, res: Response): Promise<void>
     try {
         // @ts-ignore
         const userId = req.auth.userId;
-        const { language } = req.query;
+        const { language, nativeLanguage } = req.query;
         let targetLang = language as string;
+        let nativeLang = nativeLanguage as string;
 
         if (!targetLang) {
             const user = await User.findOne({ googleId: userId });
             targetLang = user?.targetLanguage || 'General';
+            if (!nativeLang) nativeLang = user?.nativeLanguage || 'English';
         }
 
-        const conversation = await Conversation.findOne({ userId, language: targetLang });
+        // If nativeLang is still undefined here (e.g. not in query and user load failed/skipped), default
+        if (!nativeLang) {
+            const user = await User.findOne({ googleId: userId });
+            nativeLang = user?.nativeLanguage || 'English';
+        }
+
+        const conversation = await Conversation.findOne({ userId, language: targetLang, nativeLanguage: nativeLang });
         res.json(conversation ? conversation.messages : []);
     } catch (error) {
         console.error('History Error:', error);
@@ -145,11 +175,12 @@ export const getConversations = async (req: Request, res: Response): Promise<voi
         // @ts-ignore
         const userId = req.auth.userId;
         // Return summary of all conversations
-        const conversations = await Conversation.find({ userId }).select('language updatedAt messages').sort({ updatedAt: -1 });
+        const conversations = await Conversation.find({ userId }).select('language nativeLanguage updatedAt messages').sort({ updatedAt: -1 });
 
         // Map to a cleaner summary format
         const summary = conversations.map(c => ({
             language: c.language,
+            nativeLanguage: c.nativeLanguage, // Return source lang
             lastMessage: c.messages[c.messages.length - 1]?.content || 'Start chatting!',
             updatedAt: c.updatedAt
         }));

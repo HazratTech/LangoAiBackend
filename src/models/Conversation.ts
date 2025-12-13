@@ -8,7 +8,8 @@ interface IMessage {
 
 export interface IConversation extends Document {
     userId: string;
-    language: string; // New field
+    language: string;
+    nativeLanguage?: string; // New field
     messages: IMessage[];
     createdAt: Date;
     updatedAt: Date;
@@ -16,8 +17,9 @@ export interface IConversation extends Document {
 
 const ConversationSchema = new Schema<IConversation>(
     {
-        userId: { type: String, required: true }, // Removed unique: true
-        language: { type: String, required: true, default: 'Spanish' }, // New field
+        userId: { type: String, required: true },
+        language: { type: String, required: true, default: 'Spanish' },
+        nativeLanguage: { type: String, default: 'English' }, // Default for migration
         messages: [
             {
                 role: { type: String, enum: ['user', 'assistant'], required: true },
@@ -31,8 +33,8 @@ const ConversationSchema = new Schema<IConversation>(
     }
 );
 
-// Compound unique index to prevent duplicate chats for the same language
-ConversationSchema.index({ userId: 1, language: 1 }, { unique: true });
+// Compound unique index to prevent duplicate chats for the same language pair
+ConversationSchema.index({ userId: 1, language: 1, nativeLanguage: 1 }, { unique: true });
 
 const Conversation = mongoose.model<IConversation>('Conversation', ConversationSchema);
 
