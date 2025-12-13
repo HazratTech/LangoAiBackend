@@ -1,0 +1,13 @@
+import { Router } from 'express';
+import { getUserStats, getLeaderboard, updateProfile, claimDailyTokens, adReward } from '../controllers/userController.js';
+import { requireAuth } from '../middleware/auth.js';
+
+const router = Router();
+
+router.get('/stats', requireAuth, getUserStats);
+router.get('/leaderboard', requireAuth, getLeaderboard);
+router.post('/profile', requireAuth, updateProfile);
+router.post('/claim-daily', requireAuth, claimDailyTokens);
+router.post('/ad-reward', requireAuth, adReward);
+
+export default router;

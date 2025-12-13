@@ -1,0 +1,77 @@
+import mongoose, { type Document, Schema } from 'mongoose';
+
+export interface IUser extends Document {
+    email: string;
+    displayName?: string;
+    googleId?: string;
+    avatarUrl?: string;
+    role: 'student' | 'admin';
+    credits: number;
+    tier: 'Free' | 'Tier1' | 'Tier2' | 'Tier3';
+    tokens: number;
+    subscriptionDate?: Date;
+    lastDailyClaim?: Date;
+    targetLanguage: string;
+    nativeLanguage: string;
+    lessonsCompleted: number;
+    currentStreak: number;
+    lastLogin: Date;
+    lastStudyDate?: Date;
+    languageProgress: Map<string, { xp: number; level: number; streak: number; lastStudyDate?: Date; currentUnit: number; currentLesson: number }>;
+    createdAt: Date;
+    updatedAt: Date;
+    // Ad Rewards
+    lastAdWatch?: Date;
+    dailyAdCount?: number;
+}
+
+const UserSchema = new Schema<IUser>(
+    {
+        email: { type: String, required: true, unique: true },
+        displayName: { type: String },
+        googleId: { type: String, unique: true, sparse: true },
+        avatarUrl: { type: String },
+        role: { type: String, enum: ['student', 'admin'], default: 'student' },
+        credits: { type: Number, default: 5 }, // Legacy daily free credits (can be deprecated or kept)
+
+        // Monetization Fields
+        tier: {
+            type: String,
+            enum: ['Free', 'Tier1', 'Tier2', 'Tier3'],
+            default: 'Free'
+        },
+        tokens: { type: Number, default: 25 }, // Monthly token quota
+        subscriptionDate: { type: Date }, // For monthly resets
+        lastDailyClaim: { type: Date }, // For daily rewards verification
+
+        // Ad Rewards
+        lastAdWatch: { type: Date },
+        dailyAdCount: { type: Number, default: 0 },
+
+        targetLanguage: { type: String, default: 'Spanish' },
+        nativeLanguage: { type: String, default: 'English' },
+        lessonsCompleted: { type: Number, default: 0 },
+        currentStreak: { type: Number, default: 0 },
+        lastLogin: { type: Date, default: Date.now },
+        lastStudyDate: { type: Date }, // Track last study session for streak
+        languageProgress: {
+            type: Map,
+            of: new Schema({
+                xp: { type: Number, default: 0 },
+                level: { type: Number, default: 1 },
+                streak: { type: Number, default: 0 },
+                lastStudyDate: { type: Date }, // Track per-language streak
+                currentUnit: { type: Number, default: 0 },
+                currentLesson: { type: Number, default: 0 }
+            }),
+            default: {}
+        }
+    },
+    {
+        timestamps: true,
+    }
+);
+
+const User = mongoose.model<IUser>('User', UserSchema);
+
+export default User;

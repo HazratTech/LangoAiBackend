@@ -1,0 +1,341 @@
+import { type Request, type Response } from 'express';
+import openai from '../config/openai.js';
+import Lesson from '../models/Lesson.js';
+import User from '../models/User.js';
+
+import { getNextLesson } from '../data/syllabus.js';
+
+export const generateLesson = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const { topic, difficulty } = req.body;
+        // @ts-ignore
+        const userId = req.auth.userId;
+
+        // Fetch user to get language and progress
+        const user = await User.findOne({ googleId: userId });
+        const targetLang = req.body.targetLanguage || user?.targetLanguage || 'Spanish';
+        const nativeLang = user?.nativeLanguage || 'English';
+
+        const userName = user?.displayName || 'Student';
+
+        let selectedTopic = topic;
+        let selectedDifficulty = difficulty || 'beginner';
+        let contextInstruction = "";
+        let syllabusInfo = null;
+
+        // === CURRICULUM ENGINE ===
+        if (topic === 'Create' || !topic) {
+            // Get current progress for this language
+            const progress = user?.languageProgress?.get(targetLang) as { xp: number, level: number, streak: number, currentUnit?: number, currentLesson?: number } | undefined || { currentUnit: 0, currentLesson: 0 };
+
+            syllabusInfo = getNextLesson(targetLang, progress.currentUnit || 0, progress.currentLesson || 0);
+
+            if (syllabusInfo) {
+                selectedTopic = syllabusInfo.topic;
+                // Add context so AI acts like a mentor knowing where we are
+                contextInstruction = `
+                CONTEXT: The user is in "${syllabusInfo.unitTitle}".
+                LESSON GOAL: Teach "${syllabusInfo.title}".
+                PREVIOUS CONTEXT: ${syllabusInfo.context}
+                MENTOR PERSONA: Be encouraging and personal. Use the student's name: "${userName}".
+                `;
+
+                // Optinally update user progress indices HERE or after completion?
+                // For a "Next Lesson" button, we usually advance the pointer *after* they finish.
+                // But to prevent regenerating the *same* lesson if they click 'New' again without finishing,
+                // we might want to differentiate "View Current" vs "Generate Next".
+                // For this MVP, let's assume 'generating' means they are attempting the next step.
+                // We will NOT increment DB index here; we'll rely on the frontend or a 'complete' action to advance.
+                // However, to ensure *variety* if they play it multiple times, the AI prompt is dynamic.
+                // BUT user asked for "Systematic", so it SHOULD be the same lesson content until mastered.
+                // actually, let's stick to the syllabus title.
+            } else {
+                // Course finished? Fallback to random fun
+                const funTopics = ['Space Adventure', 'Magic Forest', 'Superheroes', 'Undersea World', 'Dinosaurs'];
+                selectedTopic = funTopics[Math.floor(Math.random() * funTopics.length)];
+                contextInstruction = `User has finished the main course. Provide a fun, advanced bonus lesson for ${userName}.`;
+            }
+        }
+
+        const isExam = syllabusInfo?.type === 'exam';
+
+        let prompt = "";
+
+        if (isExam) {
+            // === UNIT EXAM PROMPT ===
+            prompt = `
+             You are a strict but fair language examiner for ${targetLang}.
+             User: "${userName}" (Native: ${nativeLang}).
+             
+             GOAL: Create a **Unit Review Quiz** to test the user's mastery of: "${syllabusInfo?.unitTitle}".
+             Context: ${syllabusInfo?.context}
+             
+             INSTRUCTIONS:
+             1. Content should be a brief encouraging intro.
+             2. Generate 5 **Multiple Choice Questions** testing vocabulary/grammar from this unit.
+             3. **CRITICAL**: Return the questions in a structured format for the UI.
+             
+             Return ONLY valid JSON:
+             {
+               "title": "Unit Exam: ${syllabusInfo?.unitTitle}",
+               "content": "Ready to test your skills? Answer the following questions to proceed to the next Unit!",
+               "vocabulary": [],
+               "questions": [
+                  {
+                    "question": "What is the ${targetLang} word for 'Apple'?",
+                    "options": ["Manzana", "Banana", "Gato", "Perro"],
+                    "correctAnswer": "Manzana",
+                    "explanation": "Manzana means Apple."
+                  },
+                  ... (5 questions total)
+               ]
+             }
+             `;
+        } else {
+            // ... (Standard logic remains same, just ensure previous prompt block is preserved)
+            // I will paste the Standard Prompt back here to be safe and complete the block.
+            prompt = `
+            You are a friendly, enthusiastic language tutor for a ${nativeLang} speaker named "${userName}" who is learning ${targetLang}.
+            ${contextInstruction}
+            
+            **CURRENT OBJECTIVE**:
+            The Syllabus Topic is: "${syllabusInfo ? syllabusInfo.title : selectedTopic}" (This is a generic English title).
+            YOUR JOB is to teach this topic **IN ${targetLang}**.
+            
+            Difficulty: ${selectedDifficulty}
+            Context: ${syllabusInfo?.context || ''}
+            
+            IMPORTANT RULES:
+            - The lesson content must be in ${nativeLang} but teaching ${targetLang}.
+            - Explain concepts in ${nativeLang}.
+            - Give examples in ${targetLang}.
+            - **CRITICAL**: For every ${targetLang} word/phrase, YOU MUST include the **PRONUNCIATION/ROMANIZATION** in parentheses.
+            - **TRANSLATE the Lesson Title** "${syllabusInfo ? syllabusInfo.title : selectedTopic}" into ${targetLang} (with ${nativeLang} in brackets) and use that as the "title" in the JSON.
+            
+            Return ONLY valid JSON:
+            {
+                "title": "Translated Title (Original)",
+                "content": "Engaging lesson text in markdown...",
+                "vocabulary": [
+                  { "word": "Word in ${targetLang}", "translation": "${nativeLang}", "exampleSentence": "...", "difficulty": "${selectedDifficulty}" }
+                ]
+            }
+            `;
+        }
+
+        const completion = await openai.chat.completions.create({
+            model: 'grok-2',
+            messages: [
+                { role: 'system', content: 'You are a helpful language tutor and examiner.' },
+                { role: 'user', content: prompt }
+            ],
+            response_format: { type: 'json_object' }
+        });
+
+        const aiResponse = completion.choices[0]?.message?.content;
+
+        if (!aiResponse) {
+            throw new Error('No response from AI');
+        }
+
+        // Sanitize if grok wraps in markdown
+        const jsonString = aiResponse.replace(/```json/g, '').replace(/```/g, '').trim();
+        const lessonData = JSON.parse(jsonString);
+
+        const newLesson = await Lesson.create({
+            title: lessonData.title,
+            topic: selectedTopic,
+            difficulty: selectedDifficulty,
+            content: lessonData.content,
+            vocabulary: lessonData.vocabulary,
+            questions: lessonData.questions, // Store questions!
+            type: isExam ? 'exam' : 'lesson', // Explicit type
+            language: targetLang,
+            nativeLanguage: nativeLang
+        });
+
+        res.status(201).json(newLesson);
+
+    } catch (error) {
+        console.error('Lesson Generation Error:', error);
+        res.status(500).json({ error: 'Failed to generate lesson' });
+    }
+};
+
+export const getLessons = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const { language } = req.query;
+        let query = {};
+        if (language) {
+            query = { language };
+        }
+
+        const lessons = await Lesson.find(query).sort({ createdAt: -1 });
+        res.status(200).json(lessons);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to fetch lessons' });
+    }
+};
+
+export const getLesson = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const { id } = req.params;
+        const lesson = await Lesson.findById(id);
+        if (!lesson) {
+            res.status(404).json({ error: 'Lesson not found' });
+            return;
+        }
+        res.status(200).json(lesson);
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to fetch lesson' });
+    }
+};
+
+export const deleteLesson = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const { id } = req.params;
+        await Lesson.findByIdAndDelete(id);
+        res.status(200).json({ message: 'Lesson deleted' });
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to delete lesson' });
+    }
+};
+
+export const completeLesson = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const { id } = req.params;
+        const { score } = req.body; // Expect score for exams
+        // @ts-ignore
+        const userId = req.auth.userId;
+
+        const lesson = await Lesson.findById(id);
+        if (!lesson) {
+            res.status(404).json({ error: 'Lesson not found' });
+            return;
+        }
+
+        const user = await User.findOne({ googleId: userId });
+        if (!user) {
+            res.status(404).json({ error: 'User not found' });
+            return;
+        }
+
+        // === QUIZ GRADING LOGIC ===
+        if (lesson.type === 'exam' || lesson.type === 'quiz') {
+            const passingScore = 70;
+            const currentScore = score || 0;
+
+            if (currentScore < passingScore) {
+                // FAIL
+                res.status(200).json({
+                    message: 'Exam Failed. Try again!',
+                    passed: false,
+                    score: currentScore,
+                    xp: 5 // Small pity XP
+                });
+                return;
+            }
+            // PASS -> Fall through to completion logic
+        }
+
+        if (lesson.isCompleted) {
+            // Already completed, just return success but no updates
+            res.status(200).json({ message: 'Lesson already completed', xp: 0, nextLesson: null });
+            return;
+        }
+
+        // Mark lesson as completed
+        lesson.isCompleted = true;
+        await lesson.save();
+
+        // Helper to normalize date (midnight)
+        const normalizeDate = (d: Date) => {
+            const date = new Date(d);
+            date.setHours(0, 0, 0, 0);
+            return date;
+        };
+
+        const today = new Date();
+        const todayNormalized = normalizeDate(today);
+
+        // --- GLOBAL STREAK ---
+        const lastStudy = user.lastStudyDate ? normalizeDate(user.lastStudyDate) : null;
+
+        if (!lastStudy) {
+            // First time ever
+            user.currentStreak = 1;
+        } else if (todayNormalized.getTime() === lastStudy.getTime()) {
+            // Already studied today - do nothing to streak
+        } else if (todayNormalized.getTime() - lastStudy.getTime() === 86400000) {
+            // Consecutive day (Yesterday)
+            user.currentStreak = (user.currentStreak || 0) + 1;
+        } else {
+            // Missed a day (or future/past anomaly) -> Reset
+            user.currentStreak = 1;
+        }
+
+        user.lastStudyDate = today;
+        user.lessonsCompleted = (user.lessonsCompleted || 0) + 1;
+
+        // --- LANGUAGE PROGRESS ---
+        if (!user.languageProgress) {
+            user.languageProgress = new Map();
+        }
+
+        const lang = lesson.language || 'Spanish';
+        const currentProgress = user.languageProgress.get(lang) as any || { xp: 0, level: 1, streak: 0, currentUnit: 0, currentLesson: 0 };
+
+        // Similar logic for language specific streak
+        const lastLangStudy = currentProgress.lastStudyDate ? normalizeDate(currentProgress.lastStudyDate) : null;
+
+        if (!lastLangStudy) {
+            currentProgress.streak = 1;
+        } else if (todayNormalized.getTime() === lastLangStudy.getTime()) {
+            // Same day, no streak change
+        } else if (todayNormalized.getTime() - lastLangStudy.getTime() === 86400000) {
+            // Yesterday
+            currentProgress.streak = (currentProgress.streak || 0) + 1;
+        } else {
+            // Broken streak
+            currentProgress.streak = 1;
+        }
+
+        currentProgress.lastStudyDate = today;
+        currentProgress.xp = (currentProgress.xp || 0) + 10;
+        if (lesson.type === 'exam') currentProgress.xp += 40; // Bonus for exams!
+
+        // Advance Curriculum Pointer
+        // We increment the lesson index. 
+        // Then we normalize using syllabus info to see if we moved to next unit.
+        let newLessonIndex = (currentProgress.currentLesson || 0) + 1;
+        let newUnitIndex = currentProgress.currentUnit || 0;
+
+        // Check if we need to advance unit
+        const syllabusInfo = getNextLesson(lang, newUnitIndex, newLessonIndex);
+
+        if (syllabusInfo) {
+            newUnitIndex = syllabusInfo.unitIndex;
+            newLessonIndex = syllabusInfo.lessonIndex;
+        } else {
+            // Null means course finished? Or just fallback.
+        }
+
+        currentProgress.currentUnit = newUnitIndex;
+        currentProgress.currentLesson = newLessonIndex;
+
+        user.languageProgress.set(lang, currentProgress);
+
+        await user.save();
+
+        res.status(200).json({
+            message: 'Lesson completed',
+            xp: lesson.type === 'exam' ? 50 : 10,
+            passed: true,
+            nextLesson: syllabusInfo
+        });
+
+    } catch (error) {
+        console.error('Complete Lesson Error:', error);
+        res.status(500).json({ error: 'Failed to complete lesson' });
+    }
+};

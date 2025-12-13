@@ -1,0 +1,48 @@
+import express, { type Request, type Response } from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import morgan from 'morgan';
+import dotenv from 'dotenv';
+import connectDB from './config/db.js';
+
+dotenv.config();
+
+connectDB();
+
+if (!process.env.GROK_API_KEY) {
+    console.error("⚠️  WARNING: GROK_API_KEY is missing in server/.env. AI features will fail.");
+}
+
+const app = express();
+const PORT = process.env.PORT || 5001;
+
+// Middleware
+app.use(cors());
+app.use(helmet());
+app.use(morgan('dev'));
+app.use(express.json());
+
+// Routes
+import chatRoutes from './routes/chat.js';
+import lessonRoutes from './routes/lessons.js';
+import userRoutes from './routes/user.js';
+import paymentRoutes from './routes/payment.js';
+
+// ... middleware
+
+app.use('/api/chat', chatRoutes);
+app.use('/api/lessons', lessonRoutes);
+app.use('/api/user', userRoutes);
+app.use('/api/payment', paymentRoutes);
+
+app.get('/', (req: Request, res: Response) => {
+    res.send('AI Language Learning Platform API');
+});
+
+app.get('/health', (req: Request, res: Response) => {
+    res.status(200).json({ status: 'ok', uptime: process.uptime() });
+});
+
+app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+});

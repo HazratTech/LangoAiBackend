@@ -1,0 +1,182 @@
+import { type Request, type Response } from 'express';
+import User from '../models/User.js';
+import { getOrSyncUser } from '../utils/userSync.js';
+import { addTokens } from '../services/tokenService.js';
+
+export const getUserStats = async (req: Request, res: Response): Promise<void> => {
+    try {
+        // @ts-ignore
+        const userId = req.auth.userId;
+
+        if (!userId) {
+            res.status(401).json({ error: 'Unauthorized' });
+            return;
+        }
+
+        const user = await getOrSyncUser(userId);
+
+        if (!user) {
+            res.status(404).json({ error: 'User not found' });
+            return;
+        }
+
+        res.status(200).json({
+            xp: user.lessonsCompleted * 10, // Simple calculation for now
+            currentStreak: user.currentStreak,
+            lessonsCompleted: user.lessonsCompleted,
+            targetLanguage: user.targetLanguage,
+            nativeLanguage: user.nativeLanguage,
+            languageProgress: user.languageProgress, // Send the map
+            displayName: user.displayName || '',
+            credits: user.credits, // Legacy
+            tokens: user.tokens,
+            tier: user.tier,
+            lastDailyClaim: user.lastDailyClaim
+        });
+    } catch (error) {
+        console.error('Stats Error:', error);
+        res.status(500).json({ error: 'Failed to fetch stats' });
+    }
+};
+
+export const getLeaderboard = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const topUsers = await User.find({})
+            .sort({ lessonsCompleted: -1 })
+            .limit(10)
+            .select('googleId displayName lessonsCompleted');
+
+        const leaderboard = topUsers.map(u => ({
+            googleId: u.googleId,
+            displayName: u.displayName || 'Anonymous',
+            xp: (u.lessonsCompleted || 0) * 50
+        }));
+
+        res.status(200).json(leaderboard);
+    } catch (error) {
+        console.error('Leaderboard Error:', error);
+        res.status(500).json({ error: 'Failed to fetch leaderboard' });
+    }
+};
+
+export const updateProfile = async (req: Request, res: Response): Promise<void> => {
+    try {
+        // @ts-ignore
+        const userId = req.auth.userId;
+        const { displayName, targetLanguage, nativeLanguage } = req.body;
+
+        const updates: any = {};
+        if (displayName) updates.displayName = displayName;
+        if (targetLanguage) updates.targetLanguage = targetLanguage;
+        if (nativeLanguage) updates.nativeLanguage = nativeLanguage;
+
+        if (Object.keys(updates).length === 0) {
+            res.status(400).json({ error: 'No fields to update' });
+            return;
+        }
+
+        const user = await User.findOneAndUpdate(
+            { googleId: userId },
+            updates,
+            { new: true }
+        );
+
+        if (!user) {
+            res.status(404).json({ error: 'User not found' });
+            return;
+        }
+
+        res.status(200).json(user);
+    } catch (error) {
+        console.error('Profile Update Error:', error);
+        res.status(500).json({ error: 'Failed to update profile' });
+    }
+};
+
+export const claimDailyTokens = async (req: Request, res: Response): Promise<void> => {
+    try {
+        // @ts-ignore
+        const userId = req.auth.userId;
+        const user = await User.findOne({ googleId: userId });
+
+        if (!user) {
+            res.status(404).json({ error: 'User not found' });
+            return;
+        }
+
+        const now = new Date();
+        const lastClaim = user.lastDailyClaim ? new Date(user.lastDailyClaim) : null;
+
+        // Check if 24 hours have passed
+        if (lastClaim && (now.getTime() - lastClaim.getTime()) < 24 * 60 * 60 * 1000) {
+            const timeLeft = 24 - (now.getTime() - lastClaim.getTime()) / (60 * 60 * 1000);
+            res.status(400).json({
+                error: 'Daily reward already claimed',
+                timeLeftHours: Math.ceil(timeLeft)
+            });
+            return;
+        }
+
+        // Add Tokens (using DB _id)
+        await addTokens(user._id.toString(), 5, 'daily_claim');
+
+        // Update last claim time
+        user.lastDailyClaim = now;
+        await user.save();
+
+        res.status(200).json({
+            success: true,
+            message: 'Daily tokens claimed!',
+            tokens: user.tokens
+        });
+
+    } catch (error) {
+        console.error('Daily Claim Error:', error);
+        res.status(500).json({ error: 'Failed to claim tokens' });
+    }
+};
+
+export const adReward = async (req: Request, res: Response): Promise<void> => {
+    try {
+        // @ts-ignore
+        const userId = req.auth.userId;
+        const user = await User.findOne({ googleId: userId });
+
+        if (!user) {
+            res.status(404).json({ error: 'User not found' });
+            return;
+        }
+
+        const now = new Date();
+        const lastWatch = user.lastAdWatch ? new Date(user.lastAdWatch) : null;
+
+        // Reset count if it's a new day
+        if (!lastWatch || lastWatch.getDate() !== now.getDate() || lastWatch.getMonth() !== now.getMonth() || lastWatch.getFullYear() !== now.getFullYear()) {
+            user.dailyAdCount = 0;
+        }
+
+        if ((user.dailyAdCount || 0) >= 3) {
+            res.status(400).json({ error: 'Daily ad limit reached (3/3)' });
+            return;
+        }
+
+        // Add 5 Gems
+        await addTokens(user._id.toString(), 5, 'ad_reward');
+
+        // Update tracking
+        user.dailyAdCount = (user.dailyAdCount || 0) + 1;
+        user.lastAdWatch = now;
+        await user.save();
+
+        res.status(200).json({
+            success: true,
+            message: 'Ad reward claimed! +5 Gems',
+            tokens: user.tokens, // Updated balance
+            dailyAdCount: user.dailyAdCount
+        });
+
+    } catch (error) {
+        console.error('Ad Reward Error:', error);
+        res.status(500).json({ error: 'Failed to process ad reward' });
+    }
+};

@@ -1,0 +1,63 @@
+import mongoose, { type Document, Schema } from 'mongoose';
+import { type IVocabulary } from './Vocabulary.js';
+
+export interface ILesson extends Document {
+    title: string;
+    topic: string;
+    type: 'lesson' | 'quiz' | 'exam';
+    difficulty: string;
+    content: string; // Markdown content
+    vocabulary: IVocabulary[]; // Embedded for simplicity
+    questions?: {
+        question: string;
+        options: string[];
+        correctAnswer: string;
+        explanation?: string;
+    }[];
+    language: string;       // target language
+    nativeLanguage: string; // user's native language
+    isCompleted: boolean;   // completion status
+    createdAt: Date;
+}
+
+const LessonSchema: Schema = new Schema({
+    title: { type: String, required: true },
+    topic: { type: String, required: true },
+    type: {
+        type: String,
+        enum: ['lesson', 'quiz', 'exam'],
+        default: 'lesson'
+    },
+    difficulty: {
+        type: String,
+        enum: ['beginner', 'intermediate', 'advanced'],
+        default: 'beginner'
+    },
+    content: { type: String, required: true },
+    vocabulary: [
+        {
+            word: String,
+            translation: String,
+            exampleSentence: String,
+            difficulty: String
+        }
+    ],
+    questions: [
+        {
+            question: String,
+            options: [String],
+            correctAnswer: String,
+            explanation: String
+        }
+    ],
+    isCompleted: {
+        type: Boolean,
+        default: false
+    },
+    language: { type: String, default: 'Spanish' },
+    nativeLanguage: { type: String, default: 'English' }
+}, { timestamps: true });
+
+const Lesson = mongoose.model<ILesson>('Lesson', LessonSchema);
+
+export default Lesson;
