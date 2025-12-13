@@ -1,32 +1,22 @@
 import { type Request, type Response, type NextFunction } from 'express';
 
-const ALLOWED_ORIGINS = [
-    'http://localhost:3000', // Local Client
-    'https://langos.top',    // Production Domain
-    'https://www.langos.top'
-];
-
 export const enforceOrigin = (req: Request, res: Response, next: NextFunction) => {
-    const origin = req.headers.origin;
-    const referer = req.headers.referer;
+    const apiKey = req.headers['x-api-key'];
+    const validApiKey = process.env.API_SECRET_KEY; // Defined in server/.env
 
-    // 1. Allow server-to-server (no origin) if strictly internal (optional)
-    // But for a web-API, we usually expect an origin from browsers.
-    // If you want to block Curl/Postman, block !origin.
-    // We'll allow !origin ONLY for localhost testing/development convenience,
-    // but in production, we might want to be stricter.
+    // If no API key is set on the server, we might be in open/dev mode, or it's a security risk.
+    // For this user, let's enforce it if the env var exists, otherwise warn/block.
 
-    // For now, if origin is present, it MUST be in the list.
-    if (origin && !ALLOWED_ORIGINS.includes(origin)) {
-        return res.status(403).json({ error: 'Origin not allowed' });
+    if (!validApiKey) {
+        // If server hasn't set a secret, we can't verify.
+        // For safety, let's log error but maybe allow or block?
+        // User wants "secure communication", so we should block if misconfigured.
+        console.error("CRITICAL: API_SECRET_KEY is not set in server environment!");
+        return res.status(500).json({ error: 'Server configuration error: Missing API Secret' });
     }
 
-    // Optional: Check Referer for an extra layer (spoofable but helps)
-    if (referer) {
-        const refererDomain = new URL(referer).origin;
-        if (!ALLOWED_ORIGINS.includes(refererDomain)) {
-            return res.status(403).json({ error: 'Referer not allowed' });
-        }
+    if (!apiKey || apiKey !== validApiKey) {
+        return res.status(403).json({ error: 'Forbidden: Invalid or missing API Key' });
     }
 
     next();
