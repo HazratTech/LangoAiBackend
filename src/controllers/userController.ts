@@ -31,7 +31,9 @@ export const getUserStats = async (req: Request, res: Response): Promise<void> =
             credits: user.credits, // Legacy
             tokens: user.tokens,
             tier: user.tier,
-            lastDailyClaim: user.lastDailyClaim
+            lastDailyClaim: user.lastDailyClaim,
+            subscriptionEndDate: user.subscriptionEndDate,
+            autoRenew: user.autoRenew
         });
     } catch (error) {
         console.error('Stats Error:', error);

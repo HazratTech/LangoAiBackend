@@ -10,6 +10,8 @@ export interface IUser extends Document {
     tier: 'Free' | 'Tier1' | 'Tier2' | 'Tier3';
     tokens: number;
     subscriptionDate?: Date;
+    subscriptionEndDate?: Date;
+    autoRenew: boolean;
     lastDailyClaim?: Date;
     targetLanguage: string;
     nativeLanguage: string;
@@ -41,7 +43,9 @@ const UserSchema = new Schema<IUser>(
             default: 'Free'
         },
         tokens: { type: Number, default: 25 }, // Monthly token quota
-        subscriptionDate: { type: Date }, // For monthly resets
+        subscriptionDate: { type: Date }, // Start date
+        subscriptionEndDate: { type: Date }, // Expiry date
+        autoRenew: { type: Boolean, default: false }, // User intent
         lastDailyClaim: { type: Date }, // For daily rewards verification
 
         // Ad Rewards

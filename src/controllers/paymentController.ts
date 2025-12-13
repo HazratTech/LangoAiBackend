@@ -57,15 +57,29 @@ export const verifyPayment = async (req: AuthRequest, res: Response): Promise<vo
 
         if (razorpay_signature === expectedSign) {
             // Payment Success
-            const user = await User.findOne({ googleId: req.user?.uid });
+            const userId = req.auth?.userId;
+            if (!userId) {
+                console.error("Verify Payment: Missing User ID");
+                res.status(400).json({ error: 'User ID missing during verification' });
+                return;
+            }
+
+            const user = await User.findOne({ googleId: userId });
             if (user) {
                 user.tokens += planTokens || 0;
 
-                // Update Tier Logic
+                // Update Tier Logic & Expiry
                 if (planName === 'Archmage') user.tier = 'Tier1';
                 else if (planName === 'Apprentice') user.tier = 'Tier2';
-                // Add subscription date
-                user.subscriptionDate = new Date();
+
+                // Set Subscription Dates
+                const now = new Date();
+                const expiry = new Date(now);
+                expiry.setDate(expiry.getDate() + 30); // 30 Days validity
+
+                user.subscriptionDate = now;
+                user.subscriptionEndDate = expiry;
+                user.autoRenew = true; // Assume auto-renew is desired on purchase
 
                 await user.save();
             }
@@ -76,5 +90,35 @@ export const verifyPayment = async (req: AuthRequest, res: Response): Promise<vo
     } catch (error) {
         console.error('Verify Payment Error:', error);
         res.status(500).json({ error: 'Payment verification failed' });
+    }
+};
+
+export const cancelSubscription = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const userId = req.auth?.userId;
+        if (!userId) {
+            res.status(400).json({ message: 'User ID missing' });
+            return;
+        }
+        const user = await User.findOne({ googleId: userId });
+        if (!user) {
+            res.status(404).json({ message: 'User not found' });
+            return;
+        }
+
+        // Realistic Cancel: Just stop auto-renew, keep benefits until expiry
+        user.autoRenew = false;
+
+        // In a real app with Razorpay Subscriptions, we would call:
+        // await razorpay.subscriptions.cancel(user.subscriptionId);
+
+        await user.save();
+        res.status(200).json({
+            message: 'Auto-renewal turned off. Your plan remains active until the end of the billing period.',
+            expiry: user.subscriptionEndDate
+        });
+    } catch (error) {
+        console.error("Cancel Subscription Error:", error);
+        res.status(500).json({ error: 'Failed to cancel subscription' });
     }
 };
