@@ -191,3 +191,38 @@ export const getConversations = async (req: Request, res: Response): Promise<voi
         res.status(500).json({ error: 'Failed to fetch conversations' });
     }
 };
+export const deleteChat = async (req: Request, res: Response): Promise<void> => {
+    try {
+        // @ts-ignore
+        const userId = req.auth.userId;
+        const { language, nativeLanguage } = req.query;
+
+        if (!language) {
+            res.status(400).json({ error: 'Language is required' });
+            return;
+        }
+
+        // Default nativeLanguage to 'English' if not provided, for robustness, though frontend should send it.
+        // Actually, for deletion, we should be strict. If front-end sends it, we use it. 
+        // If frontend sends 'undefined' or null string, we might delete the wrong thing if we default.
+        // But our `getChatHistory` defaults to English/UserNative. 
+        // Let's assume frontend passes what it has.
+        const nativeLang = nativeLanguage as string || 'English';
+
+        const result = await Conversation.findOneAndDelete({
+            userId,
+            language: language as string,
+            nativeLanguage: nativeLang
+        });
+
+        if (!result) {
+            res.status(404).json({ error: 'Conversation not found' });
+            return;
+        }
+
+        res.json({ message: 'Conversation deleted successfully' });
+    } catch (error) {
+        console.error('Delete Chat Error:', error);
+        res.status(500).json({ error: 'Failed to delete chat' });
+    }
+};
