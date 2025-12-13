@@ -106,7 +106,9 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
             Context: ${syllabusInfo?.context || ''}
             
             IMPORTANT RULES:
-            - The lesson content must be in ${nativeLang} but teaching ${targetLang}.
+            - **TEACHING LANGUAGE**: You MUST explain EVERYTHING in **${nativeLang}**.
+            - **TARGET LANGUAGE**: Only use **${targetLang}** for the words/phrases being taught and examples.
+            - **NEVER** write the main explanations in ${targetLang}.
             - Explain concepts in ${nativeLang}.
             - Give examples in ${targetLang}.
             - **CRITICAL**: For every ${targetLang} word/phrase, YOU MUST include the **PRONUNCIATION/ROMANIZATION** in parentheses.
