@@ -109,12 +109,11 @@ export const claimDailyTokens = async (req: Request, res: Response): Promise<voi
         const now = new Date();
         const lastClaim = user.lastDailyClaim ? new Date(user.lastDailyClaim) : null;
 
-        // Check if 24 hours have passed
-        if (lastClaim && (now.getTime() - lastClaim.getTime()) < 24 * 60 * 60 * 1000) {
-            const timeLeft = 24 - (now.getTime() - lastClaim.getTime()) / (60 * 60 * 1000);
+        // Check if already claimed today (calendar day)
+        if (lastClaim && lastClaim.toDateString() === now.toDateString()) {
             res.status(400).json({
-                error: 'Daily reward already claimed',
-                timeLeftHours: Math.ceil(timeLeft)
+                error: 'Come back tomorrow for more free tokens!',
+                timeLeftHours: 24 - now.getHours()
             });
             return;
         }

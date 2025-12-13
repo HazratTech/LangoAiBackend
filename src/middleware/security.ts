@@ -1,6 +1,10 @@
 import { type Request, type Response, type NextFunction } from 'express';
 
 export const enforceOrigin = (req: Request, res: Response, next: NextFunction) => {
+    if (req.method === 'OPTIONS') {
+        return next();
+    }
+
     const apiKey = req.headers['x-api-key'];
     const validApiKey = process.env.API_SECRET_KEY; // Defined in server/.env
 

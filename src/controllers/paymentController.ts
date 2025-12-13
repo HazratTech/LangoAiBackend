@@ -27,10 +27,18 @@ export const getPricing = async (req: Request, res: Response): Promise<void> => 
 };
 
 export const createOrder = async (req: Request, res: Response): Promise<void> => {
+    console.log("💰 createOrder Hit!");
     try {
         const { planId, amount, currency } = req.body;
-        // @ts-ignore
-        const userId = req.auth.userId;
+
+        const auth = (req as any).auth;
+        console.log("Auth Object:", auth);
+        const userId = auth?.userId;
+
+        if (!userId) {
+            res.status(401).json({ error: 'Unauthorized: No User ID found' });
+            return;
+        }
 
         if (!planId || !amount || !currency) {
             res.status(400).json({ error: 'Missing required fields' });
@@ -39,9 +47,9 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
 
         const order = await createRazorpayOrder(amount, currency);
         res.status(200).json(order);
-    } catch (error) {
+    } catch (error: any) {
         console.error('Create Order Error:', error);
-        res.status(500).json({ error: 'Failed to create order' });
+        res.status(500).json({ error: error.message || 'Failed to create order', details: error });
     }
 };
 
