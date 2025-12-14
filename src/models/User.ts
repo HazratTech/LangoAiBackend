@@ -22,6 +22,10 @@ export interface IUser extends Document {
     languageProgress: Map<string, { xp: number; level: number; streak: number; lastStudyDate?: Date; currentUnit: number; currentLesson: number }>;
     createdAt: Date;
     updatedAt: Date;
+    // Referral
+    referralCode?: string;
+    referredBy?: string;
+    referralCount: number;
     // Ad Rewards
     lastAdWatch?: Date;
     dailyAdCount?: number;
@@ -47,6 +51,11 @@ const UserSchema = new Schema<IUser>(
         subscriptionEndDate: { type: Date }, // Expiry date
         autoRenew: { type: Boolean, default: false }, // User intent
         lastDailyClaim: { type: Date }, // For daily rewards verification
+
+        // Referral System
+        referralCode: { type: String, unique: true, sparse: true },
+        referredBy: { type: String },
+        referralCount: { type: Number, default: 0 },
 
         // Ad Rewards
         lastAdWatch: { type: Date },

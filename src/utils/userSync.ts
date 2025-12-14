@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import User, { type IUser } from '../models/User.js';
 
 export const getOrSyncUser = async (clerkId: string): Promise<IUser> => {
@@ -13,7 +14,8 @@ export const getOrSyncUser = async (clerkId: string): Promise<IUser> => {
             credits: 5,
             lessonsCompleted: 0,
             currentStreak: 1,
-            lastLogin: new Date()
+            lastLogin: new Date(),
+            referralCode: crypto.randomBytes(4).toString('hex').toUpperCase()
         });
     }
     return user;

@@ -16,7 +16,18 @@ interface AuthRequest extends Request {
 export const getPricing = async (req: Request, res: Response): Promise<void> => {
     try {
         const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '';
-        const countryCode = detectCountry(ip as string);
+        const userAgent = (req.headers['user-agent'] || '');
+        const isApple = /Mac|iPhone|iPad|iPod/i.test(userAgent);
+
+        let countryCode = detectCountry(ip as string);
+
+        // Monetization Rule: Apple users always pay Global Pricing
+        if (isApple) {
+            // We can pass a flag or just force 'US' which defaults to Global in logic
+            // But let's be explicit in the service if possible, or just mock 'US'
+            countryCode = 'US';
+        }
+
         const pricing = getPricingForCountry(countryCode);
 
         res.status(200).json(pricing);
@@ -83,8 +94,8 @@ export const verifyPayment = async (req: AuthRequest, res: Response): Promise<vo
                 user.tokens += planTokens || 0;
 
                 // Update Tier Logic & Expiry
-                if (planName === 'Archmage') user.tier = 'Tier1';
-                else if (planName === 'Apprentice') user.tier = 'Tier2';
+                if (planName === 'Pro Power Plan') user.tier = 'Tier1';
+                else if (planName === 'Standard Plan' || planName === 'Global Standard') user.tier = 'Tier2';
 
                 // Set Subscription Dates
                 const now = new Date();
