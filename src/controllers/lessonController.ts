@@ -18,6 +18,12 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
 
         const userName = user?.displayName || 'Student';
 
+        const LESSON_COST = 1;
+        if ((user?.tokens || 0) < LESSON_COST) {
+            res.status(402).json({ error: 'Insufficient tokens', message: 'Insufficient gems to generate a lesson.' });
+            return;
+        }
+
         let selectedTopic = topic;
         let selectedDifficulty = difficulty || 'beginner';
         let contextInstruction = "";
@@ -155,6 +161,12 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
             language: targetLang,
             nativeLanguage: nativeLang
         });
+
+        // Deduct cost
+        if (user) {
+            user.tokens = (user.tokens || 0) - LESSON_COST;
+            await user.save();
+        }
 
         res.status(201).json(newLesson);
 

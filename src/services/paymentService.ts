@@ -41,31 +41,42 @@ export const PRICING_TIERS = {
 };
 
 export const detectCountry = (ip: string): string => {
-    // Localhost handling
-    if (ip === '::1' || ip === '127.0.0.1') return 'US';
+    // Localhost handling - Default to IN for development as requested
+    if (ip === '::1' || ip === '127.0.0.1' || ip.startsWith('192.168.') || ip.startsWith('10.')) return 'IN';
 
     const geo = geoip.lookup(ip);
     return geo ? geo.country : 'US';
 };
 
-export const getPricingForCountry = (countryCode: string) => {
+export const getPricingForCountry = (countryCode: string, isApple: boolean = false) => {
+    let tier = PRICING_TIERS.GLOBAL;
+    let isEmerging = false;
+
     if (REGIONS.EMERGING_MARKETS.includes(countryCode)) {
-        return {
-            region: 'Southeast Asia & Africa',
-            code: countryCode,
-            currency: PRICING_TIERS.EMERGING.currency,
-            symbol: '₹',
-            plans: PRICING_TIERS.EMERGING.plans
-        };
+        tier = PRICING_TIERS.EMERGING;
+        isEmerging = true;
     }
 
-    // Default Global
+    // Clone plans deeply to avoid mutation issues
+    let plans = tier.plans.map(p => ({ ...p }));
+
+    // OS-based Pricing: Apple Users in Emerging Markets pay Global Rate converted to Local Currency
+    if (isEmerging && isApple) {
+        plans = plans.map(p => {
+            // Standard: ~$7 (~₹600) -> Set to ₹599
+            if (p.id === 'standard') return { ...p, amount: 59900 };
+            // Pro: ~$15 (~₹1300) -> Set to ₹1299
+            if (p.id === 'pro') return { ...p, amount: 129900 };
+            return p;
+        });
+    }
+
     return {
-        region: 'Global',
+        region: isEmerging ? 'Southeast Asia & Africa' : 'Global',
         code: countryCode,
-        currency: PRICING_TIERS.GLOBAL.currency,
-        symbol: '$',
-        plans: PRICING_TIERS.GLOBAL.plans
+        currency: tier.currency,
+        symbol: isEmerging ? '₹' : '$',
+        plans: plans
     };
 };
 
