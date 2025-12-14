@@ -159,7 +159,8 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
             questions: lessonData.questions, // Store questions!
             type: isExam ? 'exam' : 'lesson', // Explicit type
             language: targetLang,
-            nativeLanguage: nativeLang
+            nativeLanguage: nativeLang,
+            userId: userId
         });
 
         // Deduct cost
@@ -179,9 +180,12 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
 export const getLessons = async (req: Request, res: Response): Promise<void> => {
     try {
         const { language } = req.query;
-        let query = {};
+        // @ts-ignore
+        const userId = req.auth.userId;
+
+        let query: any = { userId }; // Scope to user
         if (language) {
-            query = { language };
+            query.language = language;
         }
 
         const lessons = await Lesson.find(query).sort({ createdAt: -1 });
@@ -194,7 +198,10 @@ export const getLessons = async (req: Request, res: Response): Promise<void> => 
 export const getLesson = async (req: Request, res: Response): Promise<void> => {
     try {
         const { id } = req.params;
-        const lesson = await Lesson.findById(id);
+        // @ts-ignore
+        const userId = req.auth.userId;
+
+        const lesson = await Lesson.findOne({ _id: id, userId } as any);
         if (!lesson) {
             res.status(404).json({ error: 'Lesson not found' });
             return;
@@ -208,7 +215,14 @@ export const getLesson = async (req: Request, res: Response): Promise<void> => {
 export const deleteLesson = async (req: Request, res: Response): Promise<void> => {
     try {
         const { id } = req.params;
-        await Lesson.findByIdAndDelete(id);
+        // @ts-ignore
+        const userId = req.auth.userId;
+
+        const result = await Lesson.findOneAndDelete({ _id: id, userId } as any);
+        if (!result) {
+            res.status(404).json({ error: 'Lesson not found or unauthorized' });
+            return;
+        }
         res.status(200).json({ message: 'Lesson deleted' });
     } catch (error) {
         res.status(500).json({ error: 'Failed to delete lesson' });
@@ -225,6 +239,11 @@ export const completeLesson = async (req: Request, res: Response): Promise<void>
         const lesson = await Lesson.findById(id);
         if (!lesson) {
             res.status(404).json({ error: 'Lesson not found' });
+            return;
+        }
+
+        if (lesson.userId !== userId) {
+            res.status(403).json({ error: 'Unauthorized' });
             return;
         }
 

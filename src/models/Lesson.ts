@@ -18,6 +18,7 @@ export interface ILesson extends Document {
     nativeLanguage: string; // user's native language
     isCompleted: boolean;   // completion status
     createdAt: Date;
+    userId: string;
 }
 
 const LessonSchema: Schema = new Schema({
@@ -55,7 +56,8 @@ const LessonSchema: Schema = new Schema({
         default: false
     },
     language: { type: String, default: 'Spanish' },
-    nativeLanguage: { type: String, default: 'English' }
+    nativeLanguage: { type: String, default: 'English' },
+    userId: { type: String, required: true, index: true }
 }, { timestamps: true });
 
 const Lesson = mongoose.model<ILesson>('Lesson', LessonSchema);
