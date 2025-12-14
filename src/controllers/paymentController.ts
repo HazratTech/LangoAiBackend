@@ -138,3 +138,8 @@ export const cancelSubscription = async (req: AuthRequest, res: Response): Promi
         res.status(500).json({ error: 'Failed to cancel subscription' });
     }
 };
+
+export const getKey = async (req: Request, res: Response): Promise<void> => {
+    // Return Public Key ID for Client Fallback
+    res.status(200).json({ keyId: process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID });
+};
