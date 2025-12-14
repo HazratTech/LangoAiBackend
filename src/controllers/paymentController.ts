@@ -15,20 +15,14 @@ interface AuthRequest extends Request {
 
 export const getPricing = async (req: Request, res: Response): Promise<void> => {
     try {
+        res.setHeader('Cache-Control', 'no-store'); // Prevent caching of pricing/location data
         const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '';
         const userAgent = (req.headers['user-agent'] || '');
         const isApple = /Mac|iPhone|iPad|iPod/i.test(userAgent);
 
         let countryCode = detectCountry(ip as string);
 
-        // Monetization Rule: Apple users always pay Global Pricing
-        if (isApple) {
-            // We can pass a flag or just force 'US' which defaults to Global in logic
-            // But let's be explicit in the service if possible, or just mock 'US'
-            countryCode = 'US';
-        }
-
-        const pricing = getPricingForCountry(countryCode);
+        const pricing = getPricingForCountry(countryCode, isApple);
 
         res.status(200).json(pricing);
     } catch (error) {
