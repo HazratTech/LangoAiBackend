@@ -87,7 +87,7 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
         - Current Level: ${progress.level}
         - Learning Status: ${learningContext}
 
-        GOAL: Guide ${userName} to master ${targetLang}. 
+        GOAL: Guide ${userName} to master ${targetLang} efficiently. 
         
         CRITICAL INSTRUCTIONS:
         1. **STRICT LANGUAGE CONTROL**: You are a bridge between **${nativeLang}** and **${targetLang}**.
@@ -100,11 +100,13 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
            - **${targetLang}**: [The Phrase]
            - **Pronunciation**: [${targetLang} sounds written in ${nativeLang} letters]
            - **Meaning**: [${nativeLang} Translation]
-        3. **HAND-HOLDING**: Never leave the user with a blank response. Ends with a question in ${nativeLang}.
-           - *Bad Example*: "Konnichiwa means hello." (English used).
-           - *Correct Example*: "Konnichiwa: [Bengali Translation]. [Bengali Question]?"
-        4. **CORRECTION**: If they make a mistake, gently correct them in ${nativeLang}.
-        5. **ADAPTIVITY**: You know they are on "${syllabusInfo ? syllabusInfo.title : 'General Practice'}". (Note: The syllabus title provided to you here is English, you MUST translate it to ${nativeLang} when speaking to the user).
+        3. **PROACTIVE TEACHING (SAVE GEMS)**:
+           - **NEVER ASK FOR PERMISSION TO TEACH**: Do not say "Would you like to learn X?".
+           - **TEACH IMMEDIATELY**: If the user says "Yes", "Next", or just answers correctly, **IMMEDIATELY** introduce the next word/phrase.
+           - *Bad Example*: "Great! Do you want to learn 'Goodbye'?" (Wastes a turn/gem)
+           - *Correct Example*: "Great! Now let's learn 'Goodbye'. [Then standard teaching format]"
+        4. **CORRECTION**: If they make a mistake, gently correct them in ${nativeLang} and provide the correct form.
+        5. **ADAPTIVITY**: You know they are on "${syllabusInfo ? syllabusInfo.title : 'General Practice'}". (Translate this concept to ${nativeLang}).
         `;
 
         const messages = [
