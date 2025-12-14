@@ -9,44 +9,53 @@ const razorpay = new Razorpay({
     key_secret: process.env.RAZORPAY_KEY_SECRET || '',
 });
 
+// Comprehensive list for Southeast Asia & Africa ( Emerging Markets )
 export const REGIONS = {
-    SOUTH_ASIA: ['IN', 'PK', 'BD', 'NP', 'LK'], // India, Pakistan, Bangladesh, Nepal, Sri Lanka
-    // Can add more regions later
+    EMERGING_MARKETS: [
+        'IN', 'PK', 'BD', 'NP', 'LK', // South Asia
+        'ID', 'PH', 'VN', 'TH', 'MY', 'KH', 'LA', 'MM', // SE Asia
+        'NG', 'KE', 'ZA', 'EG', 'GH', 'TZ', 'UG', 'MA', 'DZ' // Africa (Major)
+    ]
 };
 
 export const PRICING_TIERS = {
-    TIER_3: { // South Asia
-        currency: 'INR',
+    EMERGING: { // SE Asia & Africa
+        currency: 'INR', // Using INR as base for simplicity in Razorpay for these regions or specific currency? 
+        // Razorpay handles currency conversion but charging INR to a Nigerian card might be weird. 
+        // User specified "₹149/month (~$1.80)" for this group. 
+        // If the user wants to charge INR for all these countries, we use INR.
+        currencyCode: 'INR',
         plans: [
-            { id: 'apprentice', name: 'Apprentice', amount: 14900, tokens: 150 }, // Amount in paise/cents (149.00)
-            { id: 'archmage', name: 'Archmage', amount: 29900, tokens: 400 },
+            { id: 'standard', name: 'Standard Plan', amount: 14900, tokens: 300, description: '300 AI Interactions' },
+            { id: 'pro', name: 'Pro Power Plan', amount: 49900, tokens: 1500, description: '1,500 AI Interactions' },
         ]
     },
-    TIER_1: { // Global / Standard
+    GLOBAL: { // US, EU, Rest of World
         currency: 'USD',
+        currencyCode: 'USD',
         plans: [
-            { id: 'apprentice', name: 'Apprentice', amount: 499, tokens: 400 }, // $4.99
-            { id: 'archmage', name: 'Archmage', amount: 999, tokens: 900 }, // $9.99
+            { id: 'standard', name: 'Global Standard', amount: 699, tokens: 300, description: '300 AI Interactions' }, // $6.99
+            { id: 'pro', name: 'Pro Power Plan', amount: 1499, tokens: 1500, description: '1,500 AI Interactions' }, // $14.99
         ]
     }
 };
 
 export const detectCountry = (ip: string): string => {
     // Localhost handling
-    if (ip === '::1' || ip === '127.0.0.1') return 'US'; // Default to US for local dev, or 'IN' to test
+    if (ip === '::1' || ip === '127.0.0.1') return 'US';
 
     const geo = geoip.lookup(ip);
     return geo ? geo.country : 'US';
 };
 
 export const getPricingForCountry = (countryCode: string) => {
-    if (REGIONS.SOUTH_ASIA.includes(countryCode)) {
+    if (REGIONS.EMERGING_MARKETS.includes(countryCode)) {
         return {
-            region: 'South Asia',
+            region: 'Southeast Asia & Africa',
             code: countryCode,
-            currency: 'INR',
+            currency: PRICING_TIERS.EMERGING.currency,
             symbol: '₹',
-            plans: PRICING_TIERS.TIER_3.plans
+            plans: PRICING_TIERS.EMERGING.plans
         };
     }
 
@@ -54,9 +63,9 @@ export const getPricingForCountry = (countryCode: string) => {
     return {
         region: 'Global',
         code: countryCode,
-        currency: 'USD',
+        currency: PRICING_TIERS.GLOBAL.currency,
         symbol: '$',
-        plans: PRICING_TIERS.TIER_1.plans
+        plans: PRICING_TIERS.GLOBAL.plans
     };
 };
 

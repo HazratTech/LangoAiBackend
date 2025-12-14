@@ -2,6 +2,7 @@ import { type Request, type Response } from 'express';
 import User from '../models/User.js';
 import { getOrSyncUser } from '../utils/userSync.js';
 import { addTokens } from '../services/tokenService.js';
+import crypto from 'crypto';
 
 export const getUserStats = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -20,6 +21,12 @@ export const getUserStats = async (req: Request, res: Response): Promise<void> =
             return;
         }
 
+        // Backfill Referral Code
+        if (!user.referralCode) {
+            user.referralCode = crypto.randomBytes(4).toString('hex').toUpperCase();
+            await user.save();
+        }
+
         res.status(200).json({
             xp: user.lessonsCompleted * 10, // Simple calculation for now
             currentStreak: user.currentStreak,
@@ -33,7 +40,10 @@ export const getUserStats = async (req: Request, res: Response): Promise<void> =
             tier: user.tier,
             lastDailyClaim: user.lastDailyClaim,
             subscriptionEndDate: user.subscriptionEndDate,
-            autoRenew: user.autoRenew
+            autoRenew: user.autoRenew,
+            referralCode: user.referralCode,
+            referralCount: user.referralCount,
+            dailyAdCount: user.dailyAdCount
         });
     } catch (error) {
         console.error('Stats Error:', error);
@@ -157,13 +167,14 @@ export const adReward = async (req: Request, res: Response): Promise<void> => {
             user.dailyAdCount = 0;
         }
 
-        if ((user.dailyAdCount || 0) >= 3) {
-            res.status(400).json({ error: 'Daily ad limit reached (3/3)' });
+        // Monitization Rule: Max 5 Ads per day
+        if ((user.dailyAdCount || 0) >= 5) {
+            res.status(400).json({ error: 'Daily ad limit reached (5/5)' });
             return;
         }
 
-        // Add 5 Gems
-        await addTokens(user.googleId as string, 5, 'ad_reward');
+        // Monitization Rule: 10 Gems per ad
+        await addTokens(user.googleId as string, 10, 'ad_reward');
 
         // Update tracking
         user.dailyAdCount = (user.dailyAdCount || 0) + 1;
@@ -172,7 +183,7 @@ export const adReward = async (req: Request, res: Response): Promise<void> => {
 
         res.status(200).json({
             success: true,
-            message: 'Ad reward claimed! +5 Gems',
+            message: 'Ad reward claimed! +10 Gems',
             tokens: user.tokens, // Updated balance
             dailyAdCount: user.dailyAdCount
         });
@@ -180,5 +191,60 @@ export const adReward = async (req: Request, res: Response): Promise<void> => {
     } catch (error) {
         console.error('Ad Reward Error:', error);
         res.status(500).json({ error: 'Failed to process ad reward' });
+    }
+};
+
+export const claimReferral = async (req: Request, res: Response): Promise<void> => {
+    try {
+        // @ts-ignore
+        const userId = req.auth.userId;
+        const { referralCode } = req.body;
+
+        if (!referralCode) {
+            res.status(400).json({ error: 'Referral code is required' });
+            return;
+        }
+
+        const user = await User.findOne({ googleId: userId });
+        if (!user) {
+            res.status(404).json({ error: 'User not found' });
+            return;
+        }
+
+        if (user.referredBy) {
+            res.status(400).json({ error: 'You have already claimed a referral code' });
+            return;
+        }
+
+        // Case insensitive check
+        if (user.referralCode?.toUpperCase() === referralCode.toUpperCase()) {
+            res.status(400).json({ error: 'You cannot refer yourself' });
+            return;
+        }
+
+        const referrer = await User.findOne({ referralCode: referralCode.toUpperCase() });
+        if (!referrer) {
+            res.status(404).json({ error: 'Invalid referral code' });
+            return;
+        }
+
+        // Apply Rewards: 20 tokens each
+        await addTokens(user.googleId as string, 20, 'referral_bonus');
+        if (referrer.googleId) {
+            await addTokens(referrer.googleId as string, 20, 'referral_reward');
+        }
+
+        // Update State
+        user.referredBy = referralCode.toUpperCase();
+        referrer.referralCount = (referrer.referralCount || 0) + 1;
+
+        await user.save();
+        await referrer.save();
+
+        res.status(200).json({ success: true, message: 'Referral claimed! +20 Gems for both of you.' });
+
+    } catch (error) {
+        console.error('Referral Claim Error:', error);
+        res.status(500).json({ error: 'Failed to claim referral' });
     }
 };
