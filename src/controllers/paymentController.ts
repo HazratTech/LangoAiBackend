@@ -57,9 +57,15 @@ export const verifyPayment = async (req: AuthRequest, res: Response): Promise<vo
     try {
         const { razorpay_order_id, razorpay_payment_id, razorpay_signature, planTokens, planName } = req.body;
 
+        if (!process.env.RAZORPAY_KEY_SECRET) {
+            console.error("CRITICAL: RAZORPAY_KEY_SECRET is not set in environment variables!");
+            res.status(500).json({ error: "Server misconfiguration: Payment Secret Missing" });
+            return;
+        }
+
         const sign = razorpay_order_id + "|" + razorpay_payment_id;
         const expectedSign = crypto
-            .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET || 'rzp_test_secret')
+            .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
             .update(sign.toString())
             .digest("hex");
 
@@ -91,9 +97,11 @@ export const verifyPayment = async (req: AuthRequest, res: Response): Promise<vo
 
                 await user.save();
             }
+            res.status(200).json({ success: true, message: 'Payment verified, tokens added, and tier updated!' });
+        } else {
+            console.error("Signature Mismatch:", { expected: expectedSign, received: razorpay_signature });
+            res.status(400).json({ error: "Invalid payment signature" });
         }
-
-        res.status(200).json({ success: true, message: 'Payment verified, tokens added, and tier updated!' });
 
     } catch (error) {
         console.error('Verify Payment Error:', error);

@@ -118,8 +118,9 @@ export const claimDailyTokens = async (req: Request, res: Response): Promise<voi
             return;
         }
 
-        // Add Tokens (using DB _id)
-        await addTokens(user._id.toString(), 5, 'daily_claim');
+        // Add Tokens
+        // Fixed: addTokens expects googleId, not _id
+        await addTokens(user.googleId as string, 5, 'daily_claim');
 
         // Update last claim time
         user.lastDailyClaim = now;
@@ -162,7 +163,7 @@ export const adReward = async (req: Request, res: Response): Promise<void> => {
         }
 
         // Add 5 Gems
-        await addTokens(user._id.toString(), 5, 'ad_reward');
+        await addTokens(user.googleId as string, 5, 'ad_reward');
 
         // Update tracking
         user.dailyAdCount = (user.dailyAdCount || 0) + 1;
