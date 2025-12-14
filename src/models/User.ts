@@ -15,6 +15,7 @@ export interface IUser extends Document {
     lastDailyClaim?: Date;
     targetLanguage: string;
     nativeLanguage: string;
+    onboardingCompleted: boolean;
     lessonsCompleted: number;
     currentStreak: number;
     lastLogin: Date;
@@ -63,6 +64,7 @@ const UserSchema = new Schema<IUser>(
 
         targetLanguage: { type: String, default: 'Spanish' },
         nativeLanguage: { type: String, default: 'English' },
+        onboardingCompleted: { type: Boolean, default: false },
         lessonsCompleted: { type: Number, default: 0 },
         currentStreak: { type: Number, default: 0 },
         lastLogin: { type: Date, default: Date.now },

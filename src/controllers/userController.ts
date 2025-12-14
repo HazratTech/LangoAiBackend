@@ -43,7 +43,8 @@ export const getUserStats = async (req: Request, res: Response): Promise<void> =
             autoRenew: user.autoRenew,
             referralCode: user.referralCode,
             referralCount: user.referralCount,
-            dailyAdCount: user.dailyAdCount
+            dailyAdCount: user.dailyAdCount,
+            onboardingCompleted: user.onboardingCompleted
         });
     } catch (error) {
         console.error('Stats Error:', error);
@@ -75,12 +76,13 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
     try {
         // @ts-ignore
         const userId = req.auth.userId;
-        const { displayName, targetLanguage, nativeLanguage } = req.body;
+        const { displayName, targetLanguage, nativeLanguage, onboardingCompleted } = req.body;
 
         const updates: any = {};
         if (displayName) updates.displayName = displayName;
         if (targetLanguage) updates.targetLanguage = targetLanguage;
         if (nativeLanguage) updates.nativeLanguage = nativeLanguage;
+        if (typeof onboardingCompleted === 'boolean') updates.onboardingCompleted = onboardingCompleted;
 
         if (Object.keys(updates).length === 0) {
             res.status(400).json({ error: 'No fields to update' });
