@@ -115,9 +115,20 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
             { role: 'user', content: message }
         ];
 
-        // 2. Call AI
+        // 2. Determine AI Model based on Tier
+        // Free: gpt-3.5-turbo-0125
+        // Standard (Tier1): gpt-4-turbo
+        // Pro Power (Tier2/3): gpt-4o ("GPT-5" proxy)
+        let aiModel = 'gpt-3.5-turbo-0125';
+        if (user?.tier === 'Tier1') {
+            aiModel = 'gpt-4-turbo';
+        } else if (user?.tier === 'Tier2' || user?.tier === 'Tier3') {
+            aiModel = 'gpt-4o';
+        }
+
+        // Call AI
         const completion = await openai.chat.completions.create({
-            model: 'grok-2',
+            model: aiModel,
             // @ts-ignore
             messages: messages.map(m => ({ role: m.role, content: m.content })),
         });

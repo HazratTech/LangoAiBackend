@@ -131,14 +131,33 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
             `;
         }
 
-        const completion = await openai.chat.completions.create({
-            model: 'grok-2',
+        // Free: gpt-3.5-turbo-0125
+        // Standard (Tier1): gpt-4-turbo (Supports JSON, faster/better than legacy gpt-4)
+        // Pro Power (Tier2/3): gpt-4o
+        let aiModel = 'gpt-3.5-turbo-0125';
+        if (user?.tier === 'Tier1') {
+            aiModel = 'gpt-4-turbo';
+        } else if (user?.tier === 'Tier2' || user?.tier === 'Tier3') {
+            aiModel = 'gpt-4o';
+        }
+
+        const requestOptions: any = {
+            model: aiModel,
             messages: [
                 { role: 'system', content: 'You are a helpful language tutor and examiner.' },
                 { role: 'user', content: prompt }
-            ],
-            response_format: { type: 'json_object' }
-        });
+            ]
+        };
+
+        // Only add response_format for models that definitely support it (GPT-4 Turbo / GPT-4o)
+        // Legacy GPT-4 and GPT-3.5 often fail with this param in non-preview versions.
+        const supportsJsonMode = aiModel.includes('gpt-4-turbo') || aiModel.includes('gpt-4o');
+
+        if (supportsJsonMode) {
+            requestOptions.response_format = { type: 'json_object' };
+        }
+
+        const completion = await openai.chat.completions.create(requestOptions);
 
         const aiResponse = completion.choices[0]?.message?.content;
 
