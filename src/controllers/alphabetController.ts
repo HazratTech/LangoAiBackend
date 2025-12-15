@@ -1,0 +1,193 @@
+import type { Request, Response } from 'express';
+import openai from '../config/openai.js';
+import { AlphabetList } from '../models/AlphabetList.js';
+import { AlphabetDetail } from '../models/AlphabetDetail.js';
+
+export const getCharacterDetails = async (req: Request, res: Response): Promise<void> => {
+    const { char, targetLanguage, nativeLanguage } = req.body;
+    try {
+        if (!char || !targetLanguage || !nativeLanguage) {
+            res.status(400).json({ error: 'Missing required fields' });
+            return;
+        }
+
+        // 1. Check Cache
+        const cached = await AlphabetDetail.findOne({
+            char,
+            targetLang: targetLanguage,
+            nativeLang: nativeLanguage
+        });
+
+        if (cached) {
+            res.json(cached.data);
+            return;
+        }
+
+        // 2. Generate with Grok
+        const systemPrompt = `
+        You are an expert language tutor.
+        Task: Explain the ${targetLanguage} letter/character "${char}" to a native "${nativeLanguage}" speaker.
+
+        Output JSON format only:
+        {
+            "sound": "The STANDARD NAME or SOUND of the letter in ${nativeLanguage} script (e.g. for Arabic 'ب' use 'বা' (Ba), for 'ا' use 'আলিফ' (Alif))",
+            "pronunciationTip": "A precise tip on how to position mouth/tongue",
+            "exampleWord": "A very COMMON, BASIC word starting with ${char} (e.g. for 'ب' use 'باب' (Door))",
+            "exampleMeaning": "Direct translation of the example word in ${nativeLanguage}",
+            "romanization": "Standard latin romanization of the character"
+        }`;
+
+        const completion = await openai.chat.completions.create({
+            model: "grok-2",
+            messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: `Explain character: ${char}` }
+            ],
+            response_format: { type: "json_object" }
+        });
+
+        const responseText = completion.choices[0]?.message?.content || "{}";
+
+        // Robust JSON Extraction (Grok might not follow strict JSON mode perfectly despite param)
+        let data;
+        try {
+            // Clean markdown code blocks if present
+            const cleanedText = responseText.replace(/```json/g, '').replace(/```/g, '').trim();
+            data = JSON.parse(cleanedText);
+        } catch (e) {
+            const jsonMatch = responseText.match(/\{[\s\S]*\}/);
+            if (jsonMatch) {
+                data = JSON.parse(jsonMatch[0]);
+            } else {
+                throw new Error("Failed to parse JSON from Grok response");
+            }
+        }
+
+        // 3. Save to Cache
+        await AlphabetDetail.findOneAndUpdate(
+            { char, targetLang: targetLanguage, nativeLang: nativeLanguage },
+            { data },
+            { upsert: true, new: true }
+        );
+
+        res.json(data);
+
+    } catch (error) {
+        console.error('Alphabet AI Error:', error);
+        res.status(500).json({
+            error: 'Failed to generate details',
+            fallback: {
+                sound: char,
+                pronunciationTip: "Listen to the audio",
+                exampleWord: "-",
+                exampleMeaning: "-",
+                romanization: "-"
+            }
+        });
+    }
+};
+
+export const getAlphabetList = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const { language, nativeLanguage } = req.body;
+        if (!language || !nativeLanguage) {
+            res.status(400).json({ error: 'Target language and Native language are required' });
+            return;
+        }
+
+        // 1. Check Cache
+        const cached = await AlphabetList.findOne({ language, nativeLang: nativeLanguage });
+        if (cached) {
+            res.json(cached.items);
+            return;
+        }
+
+        // 2. Generate with Grok
+        // Context for RAG-like accuracy
+        const pinyinContext = `
+        STANDARD CHINESE PINYIN REFERENCE:
+        Initials:
+        - b [char: 玻] (sound: bō), p [char: 坡] (sound: pō), m [char: 摸] (sound: mō), f [char: 佛] (sound: fō)
+        - d [char: 得] (sound: dē), t [char: 特] (sound: tē), n [char: 讷] (sound: nē), l [char: 勒] (sound: lē)
+        - g [char: 哥] (sound: gē), k [char: 科] (sound: kē), h [char: 喝] (sound: hē)
+        - j [char: 基] (sound: jī), q [char: 欺] (sound: qī), x [char: 希] (sound: xī)
+        - zh [char: 知] (sound: zhī), ch [char: 吃] (sound: chī), sh [char: 诗] (sound: shī), r [char: 日] (sound: rī)
+        - z [char: 资] (sound: zī), c [char: 雌] (sound: cī), s [char: 思] (sound: sī)
+        - y [char: 衣] (sound: yī), w [char: 屋] (sound: wū)
+        
+        Finals:
+        - a [char: 啊] (sound: a), o [char: 喔] (sound: o), e [char: 鹅] (sound: e)
+        - i [char: 衣] (sound: yi), u [char: 乌] (sound: wu), ü [char: 迂] (sound: yu)
+        - ai [char: 哀] (sound: ai), ei [char: 诶] (sound: ei), ui [char: 威] (sound: wei)
+        - ao [char: 熬] (sound: ao), ou [char: 欧] (sound: ou), iu [char: 优] (sound: you)
+        - ie [char: 耶] (sound: ye), üe [char: 约] (sound: yue), er [char: 儿] (sound: er)
+        - an [char: 安] (sound: an), en [char: 恩] (sound: en), in [char: 因] (sound: yin)
+        - un [char: 温] (sound: wen), ün [char: 晕] (sound: yun)
+        - ang [char: 昂] (sound: ang), eng [char: 亨] (sound: eng), ing [char: 英] (sound: ying), ong [char: 轰] (sound: hong)
+        `;
+
+        const prompt = `
+        Task: List the STANDARD MODERN alphabet/script characters for the language "${language}".
+        Target Audience: Native speakers of "${nativeLanguage}".
+        
+        CONTEXT_DOC:
+        ${language.toLowerCase().includes('chinese') ? pinyinContext : "N/A"}
+
+        Requirements:
+        - Return a STRICT JSON array of objects.
+        - Fields: "char", "type" (vowel/consonant), "sound".
+        - IMPORTANT: "sound" must be the **PRONUNCIATION/NAME in ${nativeLanguage}** (Romanized/Transliterated).
+          - Use the Native Language to help the user say it.
+          - Example 1 (Arabic -> English): For 'ا' (char), use 'Alif' (sound).
+          - Example 2 (Chinese -> English): For '玻' (char), use 'bō' (sound).
+        
+        RULES:
+          - EXCLUDE archaic/obsolete characters.
+          - EXCLUDE diacritics/modifiers as standalone characters.
+          - EXCLUDE complex conjuncts.
+          - STRICTLY MODERN: Only include characters used in current, standard primary education textbooks.
+          - For Bengali: Standard 11 Vowels (অ to ঔ) and Standard Consonants. Do NOT include ঌ or ৡ.
+          - For Chinese: 
+            - USE THE PROVIDED CONTEXT_DOC.
+            - **CRITICAL**: The "char" MUST be the Chinese Character from the Context (e.g. '玻', '坡'). Do NOT use 'b', 'p' (Roman/English/Pinyin) as the char.
+            - The "sound" MUST be the Pinyin from the Context (e.g. 'bō', 'pō').
+
+        Example Output: [{ "char": "ا", "type": "consonant", "sound": "Alif" }]
+        `;
+
+        const completion = await openai.chat.completions.create({
+            model: "grok-2",
+            messages: [
+                { role: "system", content: "You are a helpful API that returns strictly valid JSON arrays." },
+                { role: "user", content: prompt }
+            ]
+        });
+
+        const responseText = completion.choices[0]?.message?.content || "[]";
+        console.log(`[Grok Alphabet] Raw response for ${language} -> ${nativeLanguage}:`, responseText.substring(0, 100) + "...");
+
+        // Robust JSON Extraction
+        const jsonMatch = responseText.match(/\[[\s\S]*\]/);
+        if (!jsonMatch) {
+            throw new Error("No JSON array found in AI response");
+        }
+
+        const data = JSON.parse(jsonMatch[0]);
+
+        if (!Array.isArray(data)) {
+            throw new Error("AI response is not an array");
+        }
+
+        // 3. Save to Cache
+        await AlphabetList.findOneAndUpdate(
+            { language, nativeLang: nativeLanguage },
+            { items: data },
+            { upsert: true, new: true }
+        );
+
+        res.json(data);
+    } catch (error) {
+        console.error('Alphabet List AI Error:', error);
+        res.status(500).json({ error: 'Failed to fetch alphabet list' });
+    }
+};
