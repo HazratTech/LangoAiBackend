@@ -38,7 +38,7 @@ export const getCharacterDetails = async (req: Request, res: Response): Promise<
         }`;
 
         const completion = await openai.chat.completions.create({
-            model: "gpt-4",
+            model: "gpt-4o",
             messages: [
                 { role: "system", content: systemPrompt },
                 { role: "user", content: `Explain character: ${char}` }
@@ -156,7 +156,7 @@ export const getAlphabetList = async (req: Request, res: Response): Promise<void
         `;
 
         const completion = await openai.chat.completions.create({
-            model: "gpt-4",
+            model: "gpt-4o",
             messages: [
                 { role: "system", content: "You are a helpful API that returns strictly valid JSON arrays." },
                 { role: "user", content: prompt }
