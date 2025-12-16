@@ -175,7 +175,24 @@ export const getChatHistory = async (req: Request, res: Response): Promise<void>
             nativeLang = user?.nativeLanguage || 'English';
         }
 
-        const conversation = await Conversation.findOne({ userId, language: targetLang, nativeLanguage: nativeLang });
+        let conversation = await Conversation.findOne({ userId, language: targetLang, nativeLanguage: nativeLang });
+
+        // Auto-Initialize if no conversation
+        if (!conversation) {
+            const welcomeText = `Hello! I am your personal AI Tutor for **${targetLang}**. \n\nI am here to help you practice, correct your mistakes, and answer any questions. \n\nWhat would you like to learn today?`;
+
+            conversation = await Conversation.create({
+                userId,
+                language: targetLang,
+                nativeLanguage: nativeLang,
+                messages: [{
+                    role: 'assistant',
+                    content: welcomeText,
+                    timestamp: new Date()
+                }]
+            });
+        }
+
         res.json(conversation ? conversation.messages : []);
     } catch (error) {
         console.error('History Error:', error);

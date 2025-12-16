@@ -57,11 +57,12 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
         const topUsers = await User.find({})
             .sort({ lessonsCompleted: -1 })
             .limit(10)
-            .select('googleId displayName lessonsCompleted');
+            .select('googleId displayName lessonsCompleted avatarUrl');
 
         const leaderboard = topUsers.map(u => ({
             googleId: u.googleId,
             displayName: u.displayName || 'Anonymous',
+            imageUrl: u.avatarUrl,
             xp: (u.lessonsCompleted || 0) * 50
         }));
 
