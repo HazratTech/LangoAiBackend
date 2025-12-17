@@ -16,65 +16,39 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
             return;
         }
 
-        // 1. Check Balance & Deduct Token
+        // 1. Check Balance (Must have positive balance to start)
         const userBalance = await checkBalance(userId);
-        if (userBalance < 1) {
+        if (userBalance <= 0) {
             res.status(402).json({ error: 'Payment Required: Insufficient tokens', code: 'INSUFFICIENT_TOKENS' });
-            return;
-        }
-
-        const deductionSuccess = await deductTokens(userId, 1, 'chat_message');
-        if (!deductionSuccess) {
-            // This case should ideally not be hit if checkBalance is accurate, but good for safety
-            res.status(402).json({ error: 'Payment Required: Failed to deduct token', code: 'TOKEN_DEDUCTION_FAILED' });
             return;
         }
 
         // Fetch User for Persona Context & Language Default
         const user = await User.findOne({ googleId: userId });
         const targetLang = language || user?.targetLanguage || 'General';
-
-        // User data already fetched above
         const userName = user?.displayName || 'Student';
-        // Use provided nativeLanguage or fallback to user profile or English
-        // IMPORTANT: If user has NO nativeLanguage set in profile, we default to English. 
-        // This handles old users. New users should probably set this on onboarding.
         const nativeLang = nativeLanguage || user?.nativeLanguage || 'English';
 
-        // 1. Get or create conversation for this language PAIR
+        // 2. Get or create conversation
         let conversation = await Conversation.findOne({ userId, language: targetLang, nativeLanguage: nativeLang });
 
-        // Try finding one with NO nativeLanguage (Old Legacy Chat) if above fails and nativeLang is Default 'English'
         if (!conversation && nativeLang === 'English') {
-            // This handles the migration case where old chats have undefined nativeLanguage
-            // We might want to "claim" it as English or just leave it. 
-            // For now, let's treat it as a new distinct chat if we want "English -> Target" to be explicit.
-            // But user complained "Old chats not loading".
-            // If I have an old chat `{ userId, language: 'Turkish' }` (no nativeLang)
-            // And now I search `{ userId, language: 'Turkish', nativeLanguage: 'English' }`, I won't find it.
-            // I should try searching for `nativeLanguage: { $exists: false }` maybe?
-            // Let's check if there is an old chat to migrate.
             const oldConversation = await Conversation.findOne({ userId, language: targetLang, nativeLanguage: { $exists: false } });
             if (oldConversation) {
-                // Migrate it!
-                oldConversation.nativeLanguage = 'English'; // Assume English for legacy
+                oldConversation.nativeLanguage = 'English';
                 await oldConversation.save();
                 conversation = oldConversation;
             }
         }
 
-        // Get Progress Context SPECIFIC to this language
+        // Progress Context
         const progress = user?.languageProgress?.get(targetLang) as { xp: number, level: number, streak: number, currentUnit?: number, currentLesson?: number } | undefined || { currentUnit: 0, currentLesson: 0, level: 1 };
-
-        // Fetch current syllabus info (what they are working on)
         const syllabusInfo = getNextLesson(targetLang, progress.currentUnit || 0, progress.currentLesson || 0);
 
-        // Construct "Completed" context (simplified)
         const learningContext = syllabusInfo
             ? `User is currently learning Unit ${progress.currentUnit}: "${syllabusInfo.unitTitle}", specifically Lesson: "${syllabusInfo.title}".`
             : "User has completed the main curriculum.";
 
-        // Limits: Keep last 20 messages for context (RAG-lite)
         const history = conversation ? conversation.messages.slice(-20) : [];
 
         const systemPrompt = `
@@ -92,20 +66,25 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
         CRITICAL INSTRUCTIONS:
         1. **STRICT LANGUAGE CONTROL**: You are a bridge between **${nativeLang}** and **${targetLang}**.
            - **ZERO TOLERANCE FOR ENGLISH**: Unless ${nativeLang} IS English, **NEVER** use English words. 
-           - **ZERO TOLERANCE FOR LATIN SCRIPT**: Never use English/Latin letters (e.g., NO "bohat acha").
            - **MANDATORY NATIVE TRANSLITERATION**: You MUST write the pronunciation of ${targetLang} words using **${nativeLang} alphabet**.
-             - *Example (Urdu -> Bengali)*: For "آپ" (Aap), write "আপ" (Not "Aap").
-        2. **STRICT TEACHING FORMAT**:
-           For every new phrase/word, use exactly these 3 lines:
-           - **${targetLang}**: [The Phrase]
-           - **Pronunciation**: [${targetLang} sounds written in ${nativeLang} letters]
-           - **Meaning**: [${nativeLang} Translation]
-        3. **PROACTIVE TEACHING (SAVE GEMS)**:
-           - **NEVER ASK FOR PERMISSION TO TEACH**: Do not say "Would you like to learn X?".
-           - **TEACH IMMEDIATELY**: If the user says "Yes", "Next", or just answers correctly, **IMMEDIATELY** introduce the next word/phrase.
-           - *Bad Example*: "Great! Do you want to learn 'Goodbye'?" (Wastes a turn/gem)
-           - *Correct Example*: "Great! Now let's learn 'Goodbye'. [Then standard teaching format]"
-        4. **CORRECTION**: If they make a mistake, gently correct them in ${nativeLang} and provide the correct form.
+        2. **DYNAMIC PERSONA ADAPTATION (SMART MODE)**:
+           - **DETECT THE USER'S LEVEL**: Look at their input complexity and Current Level.
+           - **MODE A: BEGINNER/CHILD**: 
+             - Use the **STRICT TEACHING FORMAT** for every new word:
+               - **${targetLang}**: [The Phrase]
+               - **Pronunciation**: [${targetLang} sounds in ${nativeLang} letters]
+               - **Meaning**: [${nativeLang} Translation]
+             - Be **encouraging, patient, and structured**. Use simple explanations.
+           - **MODE B: ADULT/ADVANCED**:
+             - **SKIP THE TEACHING FORMAT**. Do NOT use the 3-line list unless explicitly asked for a definition.
+             - **CONVERSATION FIRST**: Reply naturally in ${targetLang} (with ${nativeLang} transliteration if needed).
+             - Treat the user like a partially fluent friend. Challenge them.
+             - **ONLY** correct mistakes if they are glaring, and do it briefly within the flow.
+        3. **PROACTIVE CONTINUOUS TEACHING (NO PERMISSION NEEDED)**:
+           - **NEVER ASK "WOULD YOU LIKE TO CONTINUE?"**: This wastes user's time.
+           - **ALWAYS KEEP GOING**: If the user is advanced, ask open-ended questions to provoke conversation.
+        4. **CORRECTION & FLUENCY**:
+           - **Roleplay**: If the user seems advanced, stay in character.
         5. **ADAPTIVITY**: You know they are on "${syllabusInfo ? syllabusInfo.title : 'General Practice'}". (Translate this concept to ${nativeLang}).
         `;
 
@@ -115,18 +94,19 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
             { role: 'user', content: message }
         ];
 
-        // 2. Determine AI Model based on Tier
-        // Free: gpt-3.5-turbo-0125
-        // Standard (Tier1): gpt-4-turbo
-        // Pro Power (Tier2/3): gpt-4o ("GPT-5" proxy)
+        // 3. Determine Model & Rates
         let aiModel = 'gpt-3.5-turbo-0125';
+        let costMultiplier = 1;
+
         if (user?.tier === 'Tier1') {
             aiModel = 'gpt-4-turbo';
+            costMultiplier = 10; // GPT-4 is ~10-20x more expensive
         } else if (user?.tier === 'Tier2' || user?.tier === 'Tier3') {
             aiModel = 'gpt-4o';
+            costMultiplier = 15;
         }
 
-        // Call AI
+        // 4. Call AI
         const completion = await openai.chat.completions.create({
             model: aiModel,
             // @ts-ignore
@@ -135,7 +115,23 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
 
         const aiResponse = completion.choices[0]?.message?.content || "Oops! I fell asleep. Try again!";
 
-        // 3. Save to DB (Atomic Upsert)
+        // 5. Calculate & Deduct Cost (Post-Response)
+        // Rate: 1 User Token = 2,000 LLM Tokens (Profit-optimized)
+        // This ensures the service is sustainable and profitable while fair.
+        const TOKEN_CONVERSION_RATE = 2000;
+
+        // Estimate usage: 1 char ~= 0.25 tokens
+        const inputChars = JSON.stringify(messages).length;
+        const outputChars = aiResponse.length;
+        const estimatedLLMTokens = Math.ceil((inputChars + outputChars) / 4);
+
+        const rawCost = (estimatedLLMTokens / TOKEN_CONVERSION_RATE) * costMultiplier;
+        // Ensure minimum cost of 0.01 to prevent infinite loops, unless totally free tier logic changes
+        const finalCost = Math.max(rawCost, 0.001);
+
+        await deductTokens(userId, finalCost, `chat_${aiModel}_${estimatedLLMTokens}t`);
+
+        // 6. Save Conversation
         const userMsg = { role: 'user', content: message, timestamp: new Date() };
         const aiMsg = { role: 'assistant', content: aiResponse, timestamp: new Date() };
 
@@ -148,7 +144,7 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
             { upsert: true, new: true, setDefaultsOnInsert: true }
         );
 
-        res.json({ reply: aiResponse });
+        res.json({ reply: aiResponse, tokensUsed: finalCost, remaining: userBalance - finalCost });
     } catch (error) {
         console.error('Chat Error:', error);
         res.status(500).json({ error: 'Failed to chat with AI' });

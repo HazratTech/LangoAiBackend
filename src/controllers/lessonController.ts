@@ -2,6 +2,7 @@ import { type Request, type Response } from 'express';
 import openai from '../config/openai.js';
 import Lesson from '../models/Lesson.js';
 import User from '../models/User.js';
+import Vocabulary from '../models/Vocabulary.js';
 
 import { getNextLesson } from '../data/syllabus.js';
 
@@ -119,11 +120,24 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
             - Give examples in ${targetLang}.
             - **CRITICAL**: For every ${targetLang} word/phrase, YOU MUST include the **PRONUNCIATION/ROMANIZATION** in parentheses.
             - **TRANSLATE the Lesson Title** "${syllabusInfo ? syllabusInfo.title : selectedTopic}" into ${targetLang} (with ${nativeLang} in brackets) and use that as the "title" in the JSON.
+                - **BOLD** (put double asterisks around text) **EVERY SINGLE** ${targetLang} word or phrase.
+                - **ALWAYS** provide '(Pronunciation) - "Translation"' after the bold text.
+                - In **Field Scenario**, bold the **ENTIRE** ${targetLang} sentence.
+                - Use clear line breaks for dialogue.
+                - Use > for tips.
+              
+              - Structure it like this:
+                - 👋 **Mission Brief**: 1-2 sentences intro.
+                - 🔑 **Key Intel**: Core concepts with pronunciation.
+                - 🗣️ **Field Scenario**:
+                  - Person A: **[Whole Sentence in ${targetLang}]** ([Pronunciation]) - "[Translation]"
+                  - Person B: **[Whole Sentence in ${targetLang}]** ([Pronunciation]) - "[Translation]"
+                  (NOTE: Include pronunciation and translation for EVERY dialogue line!)
             
             Return ONLY valid JSON:
             {
                 "title": "Translated Title (Original)",
-                "content": "Engaging lesson text in markdown...",
+                "content": "## 👋 Mission Brief\n\nShort intro...\n\n## 🔑 Key Intel\n\n- **La casa** (lah kah-sah) means \"the house\".\n\n## 🗣️ Field Scenario\n\n- A: **¡Hola!** (oh-lah) - \"Hello!\"\n- B: **¡Hola! ¿Cómo estás?** (oh-lah koh-moh es-tas) - \"Hello! How are you?\"",
                 "vocabulary": [
                   { "word": "Word in ${targetLang}", "translation": "${nativeLang}", "exampleSentence": "...", "difficulty": "${selectedDifficulty}" }
                 ]
@@ -149,13 +163,9 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
             ]
         };
 
-        // Only add response_format for models that definitely support it (GPT-4 Turbo / GPT-4o)
-        // Legacy GPT-4 and GPT-3.5 often fail with this param in non-preview versions.
-        const supportsJsonMode = aiModel.includes('gpt-4-turbo') || aiModel.includes('gpt-4o');
-
-        if (supportsJsonMode) {
-            requestOptions.response_format = { type: 'json_object' };
-        }
+        // All modern OpenAI models support JSON mode (gpt-3.5-turbo-1106+, gpt-4-turbo, gpt-4o)
+        // We use 0125 for 3.5, so safe to enable.
+        requestOptions.response_format = { type: 'json_object' };
 
         const completion = await openai.chat.completions.create(requestOptions);
 
@@ -181,6 +191,31 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
             nativeLanguage: nativeLang,
             userId: userId
         });
+
+        // === SAVE VOCABULARY GLOBALLY ===
+        if (lessonData.vocabulary && Array.isArray(lessonData.vocabulary)) {
+            // Upsert each word to global dictionary
+            const vocabPromises = lessonData.vocabulary.map((vocab: any) => {
+                // CLEANUP: Remove Markdown (*, _) from word/translation if the AI included it
+                const cleanWord = vocab.word.replace(/[*_]/g, '').trim();
+                const cleanTranslation = vocab.translation.replace(/[*_]/g, '').trim();
+
+                return Vocabulary.updateOne(
+                    { word: cleanWord, language: targetLang },
+                    {
+                        $set: {
+                            translation: cleanTranslation,
+                            exampleSentence: vocab.exampleSentence,
+                            difficulty: vocab.difficulty || selectedDifficulty,
+                            language: targetLang
+                        }
+                    },
+                    { upsert: true }
+                );
+            });
+            // Execute in background (don't block response) or await if critical
+            await Promise.all(vocabPromises);
+        }
 
         // Deduct cost
         if (user) {

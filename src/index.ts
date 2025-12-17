@@ -52,6 +52,8 @@ import lessonRoutes from './routes/lessons.js';
 import userRoutes from './routes/user.js';
 import paymentRoutes from './routes/payment.js';
 import alphabetRoutes from './routes/alphabetRoutes.js';
+import audioRoutes from './routes/audio.js';
+import vocabularyRoutes from './routes/vocabulary.js';
 
 // ... middleware
 
@@ -60,6 +62,8 @@ app.use('/api/lessons', lessonRoutes);
 app.use('/api/user', userRoutes);
 app.use('/api/payment', paymentRoutes);
 app.use('/api/alphabet', alphabetRoutes);
+app.use('/api/audio', audioRoutes);
+app.use('/api/vocabulary', vocabularyRoutes);
 
 app.get('/', (req: Request, res: Response) => {
     res.send('AI Language Learning Platform API');
