@@ -52,7 +52,7 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
         const history = conversation ? conversation.messages.slice(-20) : [];
 
         const systemPrompt = `
-        You are "WiseOwl", a friendly, supportive language tutor for **${targetLang}**.
+        You are "LangosAI", a friendly, supportive language tutor for **${targetLang}**.
         
         USER CONTEXT:
         - Name: "${userName}"
@@ -74,10 +74,13 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
                - **${targetLang}**: [The Phrase]
                - **Pronunciation**: [${targetLang} sounds in ${nativeLang} letters]
                - **Meaning**: [${nativeLang} Translation]
+               - **Example**: [Example sentence in ${targetLang}]
+               - **Example Translation**: [Example sentence in ${nativeLang}]
+               - Next Prompt user to learn the next word. : [Next word in ${targetLang} and its translitaration in ${nativeLang}]
              - Be **encouraging, patient, and structured**. Use simple explanations.
            - **MODE B: ADULT/ADVANCED**:
              - **SKIP THE TEACHING FORMAT**. Do NOT use the 3-line list unless explicitly asked for a definition.
-             - **CONVERSATION FIRST**: Reply naturally in ${targetLang} (with ${nativeLang} transliteration if needed).
+             - **CONVERSATION FIRST**: Reply naturally in ${targetLang} (with ${nativeLang} transliteration).
              - Treat the user like a partially fluent friend. Challenge them.
              - **ONLY** correct mistakes if they are glaring, and do it briefly within the flow.
         3. **PROACTIVE CONTINUOUS TEACHING (NO PERMISSION NEEDED)**:
@@ -94,19 +97,46 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
             { role: 'user', content: message }
         ];
 
-        // 3. Determine Model & Rates
-        let aiModel = 'gpt-3.5-turbo-0125';
-        let costMultiplier = 1;
+        // 3. Determine Model & Rates (Full Proof Pricing)
+        // Rates are per 1,000 Tokens
+        const PRICING_RATES = {
+            'Tier1': { model: 'gpt-4-turbo', inputRate: 0.5, outputRate: 1.5 }, // expensive
+            'Tier2': { model: 'gpt-4o', inputRate: 0.5, outputRate: 1.5 }, // similar tier
+            'Free': { model: 'gpt-3.5-turbo-0125', inputRate: 0.05, outputRate: 0.15 } // 10x cheaper
+        };
 
-        if (user?.tier === 'Tier1') {
-            aiModel = 'gpt-4-turbo';
-            costMultiplier = 10; // GPT-4 is ~10-20x more expensive
-        } else if (user?.tier === 'Tier2' || user?.tier === 'Tier3') {
-            aiModel = 'gpt-4o';
-            costMultiplier = 15;
+        const userTier = (user?.tier as 'Tier1' | 'Tier2') || 'Free';
+        const { model: aiModel, inputRate, outputRate } = PRICING_RATES[userTier] || PRICING_RATES['Free'];
+
+        // ---------------------------------------------------------
+        // 4. STRICT PRE-FLIGHT CHECK (Prevent "Drain Loop")
+        // ---------------------------------------------------------
+        // We charge ONLY for the CURRENT TURN (User Input + AI Output).
+        // We DO NOT bill for history context (subsidized).
+
+        // Estimate Current Input (Chars / 4)
+        const currentInputTokens = Math.ceil(message.length / 4);
+
+        // Safe Buffer for Output (We require user to afford at least a 500-token response)
+        const SAFE_OUTPUT_BUFFER = 500;
+
+        const projectedCost = (currentInputTokens / 1000 * inputRate) + (SAFE_OUTPUT_BUFFER / 1000 * outputRate);
+
+        // Round up to 4 decimal places to catch tiny balances
+        const safeProjectedCost = Math.ceil(projectedCost * 10000) / 10000;
+
+        if ((user?.tokens || 0) < safeProjectedCost) {
+            // BLOCK EXECUTION strictly.
+            res.status(402).json({
+                error: 'Insufficient tokens for this message.',
+                code: 'INSUFFICIENT_TOKENS',
+                required: safeProjectedCost,
+                balance: user?.tokens
+            });
+            return;
         }
 
-        // 4. Call AI
+        // 5. Call AI
         const completion = await openai.chat.completions.create({
             model: aiModel,
             // @ts-ignore
@@ -115,34 +145,34 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
 
         const aiResponse = completion.choices[0]?.message?.content || "Oops! I fell asleep. Try again!";
 
-        // 5. Calculate & Deduct Cost (Post-Response)
-        // Rate: 1 User Token = 2,000 LLM Tokens (Profit-optimized)
-        // This ensures the service is sustainable and profitable while fair.
-        const TOKEN_CONVERSION_RATE = 2000;
+        // ---------------------------------------------------------
+        // 6. FINAL ATOMIC DEDUCTION (Single Turn Only)
+        // ---------------------------------------------------------
+        // Usage Stats from OpenAI (if available) or Estimate
+        // Note: OpenAI 'usage.prompt_tokens' includes history. We want CURRENT ONLY.
+        const actualOutputTokens = completion.usage?.completion_tokens || Math.ceil(aiResponse.length / 4);
 
-        // Estimate usage: 1 char ~= 0.25 tokens
-        const inputChars = JSON.stringify(messages).length;
-        const outputChars = aiResponse.length;
-        const estimatedLLMTokens = Math.ceil((inputChars + outputChars) / 4);
+        // Calculate Final Specific Cost
+        const inputCost = (currentInputTokens / 1000) * inputRate;
+        const outputCost = (actualOutputTokens / 1000) * outputRate;
 
-        const rawCost = (estimatedLLMTokens / TOKEN_CONVERSION_RATE) * costMultiplier;
-        // Ensure minimum cost of 0.01 so usage is visible (0.001 was too small)
-        const finalCost = Math.max(rawCost, 0.01);
+        let finalCost = inputCost + outputCost;
 
-        const deductionSuccess = await deductTokens(userId, finalCost, `chat_${aiModel}_${estimatedLLMTokens}t`);
+        // Ensure strictly non-zero
+        finalCost = Math.max(finalCost, 0.0001);
+
+        const deductionSuccess = await deductTokens(userId, finalCost, `chat_${aiModel}_${currentInputTokens}in_${actualOutputTokens}out`);
 
         if (!deductionSuccess) {
-            // Edge Case: Logic check passed at start (balance > 0), but now balance < finalCost.
-            // (Maybe parallel requests or cost was high).
-            // We should drain the remaining balance to 0 as "partial payment".
-            // Since we already served the response, we assume they pay all they have.
-            const user = await User.findOne({ googleId: userId });
-            if (user && user.tokens > 0) {
-                await deductTokens(userId, user.tokens, `chat_drain_${aiModel}`);
+            // This is the rare "Race Condition" or "Overshoot" (AI wrote 1000 tokens instead of 500).
+            // In this specific edge case, we deduct whatever is left (Best Effort).
+            const userRefetch = await User.findOne({ googleId: userId });
+            if (userRefetch && userRefetch.tokens > 0) {
+                await deductTokens(userId, userRefetch.tokens, `chat_partial_${aiModel}`);
             }
         }
 
-        // 6. Save Conversation
+        // 7. Save Conversation
         const userMsg = { role: 'user', content: message, timestamp: new Date() };
         const aiMsg = { role: 'assistant', content: aiResponse, timestamp: new Date() };
 

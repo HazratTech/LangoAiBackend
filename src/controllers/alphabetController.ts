@@ -23,15 +23,15 @@ export const getCharacterDetails = async (req: Request, res: Response): Promise<
             return;
         }
 
-        // 2. Generate with Grok
+
         const systemPrompt = `
         You are an expert language tutor.
         Task: Explain the ${targetLanguage} letter/character "${char}" to a native "${nativeLanguage}" speaker.
 
         Output JSON format only:
         {
-            "sound": "The STANDARD NAME or SOUND of the letter in ${nativeLanguage} script (e.g. for Arabic 'ب' use 'বা' (Ba), for 'ا' use 'আলিফ' (Alif))",
-            "pronunciationTip": "A precise tip on how to position mouth/tongue",
+            "sound": "The STANDARD NAME or SOUND of the letter written IN ${targetLanguage} SCRIPT. (e.g. If Native is Bengali, write 'এ' or 'বি', NOT 'A' or 'B').",
+            "pronunciationTip": "A precise tip on how to position mouth/tongue for the sound IN ${nativeLanguage} SCRIPT.",
             "exampleWord": "A very COMMON, BASIC word starting with ${char} (e.g. for 'ب' use 'باب' (Door))",
             "exampleMeaning": "Direct translation of the example word in ${nativeLanguage}",
             "romanization": "Standard latin romanization of the character"
@@ -136,10 +136,15 @@ export const getAlphabetList = async (req: Request, res: Response): Promise<void
         Requirements:
         - Return a STRICT JSON array of objects.
         - Fields: "char", "type" (vowel/consonant), "sound".
-        - IMPORTANT: "sound" must be the **PRONUNCIATION/NAME in ${nativeLanguage}** (Romanized/Transliterated).
-          - Use the Native Language to help the user say it.
-          - Example 1 (Arabic -> English): For 'ا' (char), use 'Alif' (sound).
-          - Example 2 (Chinese -> English): For '玻' (char), use 'bō' (sound).
+        - IMPORTANT: "sound" must be the **PRONUNCIATION/NAME in ${nativeLanguage}**.
+          - **CRITICAL**: If ${nativeLanguage} uses a Non-Latin script (e.g. Bengali, Arabic, Hindi), **WRITE THE SOUND IN THAT NATIVE ${nativeLanguage} SCRIPT**.
+          - Do NOT use English/Latin Romanization for these languages.
+          - Example (Target: English, Native: Bengali):
+            - Char: 'A' -> Sound: 'এ' (NOT 'EI')
+            - Char: 'B' -> Sound: 'বি' (NOT 'BI')
+            - Char: 'C' -> Sound: 'সি' (NOT 'SI')
+          - Example (Target: English, Native: Spanish):
+            - Char: 'A' -> Sound: 'Ei'
         
         RULES:
           - EXCLUDE archaic/obsolete characters.
