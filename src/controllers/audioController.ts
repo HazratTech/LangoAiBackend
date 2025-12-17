@@ -4,6 +4,10 @@ import openai from '../config/openai.js';
 import User from '../models/User.js';
 import AudioCache from '../models/AudioCache.js';
 
+// GLOBAL STATE: Track the currently active ElevenLabs API Key index.
+// This implements "Sticky/Stateful Locking" - we stay on a key until it fails (401/429).
+let activeKeyIndex = 0;
+
 // Helper: Sanitize Text for TTS to ensure only target language is spoken
 function sanitizeForTTS(text: string, language: string): string {
     // List of languages that DO NOT use Latin script
@@ -209,26 +213,62 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
         // --- 5. GENERATION (PRO ONLY) ---
         // "only elevellabs tts should be cached not others" -> We are generating ElevenLabs here.
 
-        const ELEVEN_KEY = process.env.ELEVENLABS_API_KEY;
-        if (!ELEVEN_KEY) throw new Error("ELEVENLABS_API_KEY_MISSING");
+        const keys = (process.env.ELEVENLABS_API_KEY || '').split(',').map(k => k.trim()).filter(k => k);
+        if (keys.length === 0) throw new Error("ELEVENLABS_API_KEY_MISSING");
 
-        console.log(`💎 Generating (ElevenLabs) for: "${text.substring(0, 15)}..." | Voice: ${voiceId}`);
-        const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'xi-api-key': ELEVEN_KEY },
-            body: JSON.stringify({
-                text: text,
-                model_id: modelId,
-                voice_settings: { stability: 0.5, similarity_boost: 0.75 }
-            })
-        });
+        let attempts = 0;
+        let success = false;
 
-        if (!response.ok) throw new Error(`ElevenLabs Error: ${response.statusText}`);
-        const buff = Buffer.from(await response.arrayBuffer());
+        // Loop through keys if we hit quotas
+        while (attempts < keys.length) {
+            const currentKey = keys[activeKeyIndex];
 
-        await AudioCache.create({ text, language, voice: voiceId, audioData: buff }); // Cache it
-        res.set('Content-Type', 'audio/mpeg');
-        res.send(buff);
+            // Safety check for index bounds (in case list changed)
+            if (!currentKey) {
+                activeKeyIndex = 0;
+                continue;
+            }
+
+            console.log(`💎 Generating (ElevenLabs) | Voice: ${voiceId} | KeyIndex: ${activeKeyIndex} | Attempt: ${attempts + 1}`);
+
+            const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'xi-api-key': currentKey },
+                body: JSON.stringify({
+                    text: text,
+                    model_id: modelId,
+                    voice_settings: { stability: 0.5, similarity_boost: 0.75 }
+                })
+            });
+
+            // FAILOVER LOGIC: 401 (Unauthorized/Quota) or 429 (Rate Limit)
+            if (response.status === 401 || response.status === 429) {
+                console.warn(`⚠️ ElevenLabs Key at index ${activeKeyIndex} exhausted/limited (Status ${response.status}). Switching to next key...`);
+
+                // Switch to next key and LOCK it
+                activeKeyIndex = (activeKeyIndex + 1) % keys.length;
+                attempts++;
+                continue; // Retry immediately with new key
+            }
+
+            if (!response.ok) {
+                // Other errors (500, 400 bad request) -> Do NOT rotate keys, just fail.
+                throw new Error(`ElevenLabs Error: ${response.statusText}`);
+            }
+
+            // SUCCESS
+            const buff = Buffer.from(await response.arrayBuffer());
+            await AudioCache.create({ text, language, voice: voiceId, audioData: buff }); // Cache it
+
+            res.set('Content-Type', 'audio/mpeg');
+            res.send(buff);
+            success = true;
+            break; // Done
+        }
+
+        if (!success) {
+            throw new Error("All ElevenLabs keys exhausted or failed.");
+        }
 
     } catch (error) {
         console.error('TTS Error:', error);
