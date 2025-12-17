@@ -126,10 +126,21 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
         const estimatedLLMTokens = Math.ceil((inputChars + outputChars) / 4);
 
         const rawCost = (estimatedLLMTokens / TOKEN_CONVERSION_RATE) * costMultiplier;
-        // Ensure minimum cost of 0.01 to prevent infinite loops, unless totally free tier logic changes
-        const finalCost = Math.max(rawCost, 0.001);
+        // Ensure minimum cost of 0.01 so usage is visible (0.001 was too small)
+        const finalCost = Math.max(rawCost, 0.01);
 
-        await deductTokens(userId, finalCost, `chat_${aiModel}_${estimatedLLMTokens}t`);
+        const deductionSuccess = await deductTokens(userId, finalCost, `chat_${aiModel}_${estimatedLLMTokens}t`);
+
+        if (!deductionSuccess) {
+            // Edge Case: Logic check passed at start (balance > 0), but now balance < finalCost.
+            // (Maybe parallel requests or cost was high).
+            // We should drain the remaining balance to 0 as "partial payment".
+            // Since we already served the response, we assume they pay all they have.
+            const user = await User.findOne({ googleId: userId });
+            if (user && user.tokens > 0) {
+                await deductTokens(userId, user.tokens, `chat_drain_${aiModel}`);
+            }
+        }
 
         // 6. Save Conversation
         const userMsg = { role: 'user', content: message, timestamp: new Date() };
@@ -144,7 +155,9 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
             { upsert: true, new: true, setDefaultsOnInsert: true }
         );
 
-        res.json({ reply: aiResponse, tokensUsed: finalCost, remaining: userBalance - finalCost });
+        // Fetch remaining balance for UI
+        const updatedUser = await User.findOne({ googleId: userId });
+        res.json({ reply: aiResponse, tokensUsed: finalCost, remaining: updatedUser?.tokens || 0 });
     } catch (error) {
         console.error('Chat Error:', error);
         res.status(500).json({ error: 'Failed to chat with AI' });

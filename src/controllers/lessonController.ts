@@ -118,7 +118,20 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
             - **NEVER** write the main explanations in ${targetLang}.
             - Explain concepts in ${nativeLang}.
             - Give examples in ${targetLang}.
-            - **CRITICAL**: For every ${targetLang} word/phrase, YOU MUST include the **PRONUNCIATION/ROMANIZATION** in parentheses.
+            
+            **CRITICAL - SCRIPT ADAPTATION**:
+            1. **PRONUNCIATION**: For every ${targetLang} word/phrase, you MUST include the pronunciation.
+               - **IF ${nativeLang} uses a Non-Latin Script** (e.g., Bengali, Hindi, Arabic, Russian, etc.):
+                 - You MUST write the pronunciation in the **${nativeLang} SCRIPT**.
+                 - Do NOT use English/Latin characters for pronunciation.
+                 - Example (Urdu -> Bengali): "میرا نام" (**মেরা নাম**) - "আমার নাম"
+               - **IF ${nativeLang} uses Latin Script** (e.g., English, Spanish, French):
+                 - Use standard Romanization.
+            
+            2. **USER NAME**:
+               - Transliterate the user's name "${userName}" into **${nativeLang} script** if it is currently in English.
+               - Use this localized name in the dialogue.
+
             - **TRANSLATE the Lesson Title** "${syllabusInfo ? syllabusInfo.title : selectedTopic}" into ${targetLang} (with ${nativeLang} in brackets) and use that as the "title" in the JSON.
                 - **BOLD** (put double asterisks around text) **EVERY SINGLE** ${targetLang} word or phrase.
                 - **ALWAYS** provide '(Pronunciation) - "Translation"' after the bold text.
@@ -137,7 +150,7 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
             Return ONLY valid JSON:
             {
                 "title": "Translated Title (Original)",
-                "content": "## 👋 Mission Brief\n\nShort intro...\n\n## 🔑 Key Intel\n\n- **La casa** (lah kah-sah) means \"the house\".\n\n## 🗣️ Field Scenario\n\n- A: **¡Hola!** (oh-lah) - \"Hello!\"\n- B: **¡Hola! ¿Cómo estás?** (oh-lah koh-moh es-tas) - \"Hello! How are you?\"",
+                "content": "## 👋 Mission Brief\n\nShort intro using localized name...\n\n## 🔑 Key Intel\n\n- **La casa** (lah kah-sah) means \"the house\".\n\n## 🗣️ Field Scenario\n\n- A: **¡Hola!** (oh-lah) - \"Hello!\"\n- B: **¡Hola! ¿Cómo estás?** (oh-lah koh-moh es-tas) - \"Hello! How are you?\"",
                 "vocabulary": [
                   { "word": "Word in ${targetLang}", "translation": "${nativeLang}", "exampleSentence": "...", "difficulty": "${selectedDifficulty}" }
                 ]
@@ -201,13 +214,14 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
                 const cleanTranslation = vocab.translation.replace(/[*_]/g, '').trim();
 
                 return Vocabulary.updateOne(
-                    { word: cleanWord, language: targetLang },
+                    { word: cleanWord, language: targetLang, nativeLanguage: nativeLang }, // Scope by Native Lang
                     {
                         $set: {
                             translation: cleanTranslation,
                             exampleSentence: vocab.exampleSentence,
                             difficulty: vocab.difficulty || selectedDifficulty,
-                            language: targetLang
+                            language: targetLang,
+                            nativeLanguage: nativeLang // Ensure it's set
                         }
                     },
                     { upsert: true }
