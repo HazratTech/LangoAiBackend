@@ -4,6 +4,32 @@ import { getOrSyncUser } from '../utils/userSync.js';
 import { addTokens } from '../services/tokenService.js';
 import crypto from 'crypto';
 
+// Helper to sum XP across all languages
+const calculateTotalXP = (user: any): number => {
+    let total = 0;
+    if (user.languageProgress) {
+        // Mongoose Map
+        if (user.languageProgress instanceof Map) {
+            user.languageProgress.forEach((val: any) => {
+                total += (val.xp || 0);
+            });
+        }
+        // Fallback for plain object if lean() was used (though we aren't using lean here yet)
+        else if (typeof user.languageProgress === 'object') {
+            Object.values(user.languageProgress).forEach((val: any) => {
+                total += (val.xp || 0);
+            });
+        }
+    }
+
+    // Fallback: If 0 (legacy data), use lessonsCompleted * 10
+    if (total === 0 && (user.lessonsCompleted || 0) > 0) {
+        return (user.lessonsCompleted || 0) * 10;
+    }
+
+    return total;
+};
+
 export const getUserStats = async (req: Request, res: Response): Promise<void> => {
     try {
         // @ts-ignore
@@ -28,7 +54,7 @@ export const getUserStats = async (req: Request, res: Response): Promise<void> =
         }
 
         res.status(200).json({
-            xp: user.lessonsCompleted * 10, // Simple calculation for now
+            xp: calculateTotalXP(user), // Use canonical calculation
             currentStreak: user.currentStreak,
             lessonsCompleted: user.lessonsCompleted,
             targetLanguage: user.targetLanguage,
@@ -57,13 +83,13 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
         const topUsers = await User.find({})
             .sort({ lessonsCompleted: -1 })
             .limit(10)
-            .select('googleId displayName lessonsCompleted avatarUrl');
+            .select('googleId displayName lessonsCompleted avatarUrl languageProgress'); // Added languageProgress
 
         const leaderboard = topUsers.map(u => ({
             googleId: u.googleId,
             displayName: u.displayName || 'Anonymous',
             imageUrl: u.avatarUrl,
-            xp: (u.lessonsCompleted || 0) * 50
+            xp: calculateTotalXP(u) // Consistent calculation
         }));
 
         res.status(200).json(leaderboard);

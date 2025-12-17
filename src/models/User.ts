@@ -44,7 +44,7 @@ const UserSchema = new Schema<IUser>(
         // Monetization Fields
         tier: {
             type: String,
-            enum: ['Free', 'Tier1', 'Tier2', 'Tier3'],
+            enum: ['Free', 'Tier1', 'Tier2'],
             default: 'Free'
         },
         tokens: { type: Number, default: 25 }, // Monthly token quota

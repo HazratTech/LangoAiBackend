@@ -33,7 +33,15 @@ function sanitizeForTTS(text: string, language: string): string {
 
         // CRITICAL: Strip Latin Characters for Non-Latin Languages
         // Prevents "Lir" issue or reading English definitions
-        cleaned = cleaned.replace(/[a-zA-Z]/g, '').trim();
+        const stripped = cleaned.replace(/[a-zA-Z]/g, '').trim();
+
+        // FAILSAFE: If stripping Latin chars results in empty string (e.g. input was "Namaste" or Pinyin),
+        // we MUST revert to the original text. Better to read Romanized text than nothing.
+        if (stripped.length > 0) {
+            cleaned = stripped;
+        } else {
+            console.log(`⚠️ Sanitization would empty the string. Reverting to: "${cleaned}"`);
+        }
     }
 
     return cleaned.trim();
@@ -50,16 +58,18 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
             return;
         }
 
-        // ACCESS CONTROL: Check if user is Premium
+        // ACCESS CONTROL NOTE: We do NOT block Free users here anymore.
+        // We want them to check the Shared Cache first.
+        // If cache misses, THEN we block them from generating new audio (Step 4).
         const user = await User.findOne({ googleId: userId });
-        if (!user || user.tier === 'Free') {
-            res.status(403).json({ error: 'Premium Feature', message: 'High-fidelity TTS is available for Tier 1+ users only.' });
-            return;
-        }
+        console.log(`🎤 TTS Request: User=${userId} | Tier=${user?.tier} | Lang=${language} | Text="${text.substring(0, 15)}..."`);
 
         // --- 1. SANITIZATION (Applied to ALL Languages) ---
         // Ensures only the target language text is sent to the engine
+        const originalText = text;
         text = sanitizeForTTS(text, language);
+
+        console.log(`🧹 Sanitization: "${originalText}" -> "${text}"`);
 
         // If sanitization resulted in empty string (e.g. user selected only English text), fallback/error
         if (!text || text.length === 0) {
@@ -68,38 +78,82 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
             // But let's return a silent success or error?
             // Let's return error so frontend knows.
             // OR send a space so it plays silence.
-            console.warn(`⚠️ Sanitization resulted in empty text for lang: ${language}`);
+            console.warn(`⚠️ Sanitization resulted in empty text. Lang: ${language} | Input: "${originalText}"`);
             res.status(400).json({ error: 'No valid target text found to speak.' });
             return;
         }
 
         // --- 2. ACCESS CONTROL & VOICE CONFIGURATION ---
-        const isProPower = user.tier === 'Tier2' || user.tier === 'Tier3';
+        // PRICING TIER MAPPING:
+        // Tier1 = "Standard Plan" (Basic AI)
+        // Tier2 = "Pro Power Plan" (ElevenLabs + More Gems)
+        // LOGIC: Only Tier 2 gets ElevenLabs.
+        const isProPower = user?.tier === 'Tier2';
+        console.log(`👤 User Status: isProPower=${isProPower}`);
 
         const ELEVENLABS_VOICES = {
-            AUTHORITATIVE: "ErXwobaYiN019PkySvjV", // Antoni
+            AUTHORITATIVE: "mRdG9GYEjJmIzqbYTidv", // Sana
             CLEAR: "21m00Tcm4TlvDq8ikWAM",        // Rachel
-            ENERGETIC: "AZnzlk1XvdvUeBnXmlld",    // Domi
             SOFT: "EXAVITQu4vr4xnSDxMaL",           // Bella
-            INDIAN: "2F1KINpxsttim2WfMbVs"          // authentic Indian
+            INDIAN: "2F1KINpxsttim2WfMbVs",         // Fallback Indian
+            // Custom Voices
+            HINDI: "FmBhnvP58BK0vz65OOj7",    // Viraj
+            BENGALI: "WiaIVvI1gDL4vT4y7qUU",  // Suman
+            TAMIL: "xPVEa1fRos3Rlvw7i1XC",    // Ashwin
+            JAPANESE: "GKDaBI8TKSBJVhsCLD6n", // Aiko
+            CHINESE: "gU2KtIu9OZWy3KqiqNj6",  // Lee Ting Ting
+            TURKISH: "dgeCtiGkvIwzoR09qzjl",  // Murat
+            ARABIC: "LXrTqFIgiubkrMkwvOUr",   // Masry
+            INDONESIAN: "i8CJLmX03JoyL7Dl2LaT", // Firman
+            RUSSIAN: "dHAwRJVaEPhU907QLTPW",  // Natalia
+            GERMAN: "lx8LAX2EUAKftVz0Dk5z",   // Juan
+            KOREAN: "yUhh6u2RvOjeCsWPEaEg"    // Dan
         };
 
         // ElevenLabs Setup
         let voiceId = ELEVENLABS_VOICES.CLEAR; // Default generic
-        let modelId = "eleven_multilingual_v2";
+        // Switching to Turbo v2.5 for broader language support (32 languages) including Tamil, Chinese, Turkish
+        let modelId = "eleven_turbo_v2_5";
 
         switch (language) {
             case 'Arabic':
-            case 'Urdu':
-            case 'German':
-            case 'Russian':
-            case 'Farsi':
+                voiceId = ELEVENLABS_VOICES.ARABIC;
+                break;
             case 'Turkish':
-                voiceId = ELEVENLABS_VOICES.AUTHORITATIVE;
+                voiceId = ELEVENLABS_VOICES.TURKISH;
                 break;
             case 'Hindi':
+                voiceId = ELEVENLABS_VOICES.HINDI;
+                break;
             case 'Bengali':
+                voiceId = ELEVENLABS_VOICES.BENGALI;
+                break;
             case 'Tamil':
+                voiceId = ELEVENLABS_VOICES.TAMIL;
+                break;
+            case 'Japanese':
+                voiceId = ELEVENLABS_VOICES.JAPANESE;
+                break;
+            case 'Chinese':
+                voiceId = ELEVENLABS_VOICES.CHINESE;
+                break;
+            case 'Indonesian':
+                voiceId = ELEVENLABS_VOICES.INDONESIAN;
+                break;
+            case 'Russian':
+                voiceId = ELEVENLABS_VOICES.RUSSIAN;
+                break;
+            case 'German':
+                voiceId = ELEVENLABS_VOICES.GERMAN;
+                break;
+            case 'Korean':
+                voiceId = ELEVENLABS_VOICES.KOREAN;
+                break;
+
+            // Group mappings
+            case 'Urdu': // Urdu -> Hindi/Indian style (Viraj might work well for Urdu too, but let's stick to Authoritative or Indian fallback)
+                voiceId = ELEVENLABS_VOICES.INDIAN;
+                break;
             case 'Telugu':
             case 'Kannada':
             case 'Malayalam':
@@ -108,18 +162,24 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
             case 'Punjabi':
                 voiceId = ELEVENLABS_VOICES.INDIAN;
                 break;
-            case 'Japanese':
+
             case 'Spanish':
-                voiceId = ELEVENLABS_VOICES.ENERGETIC;
-                break;
+            case 'Portuguese':
             case 'French':
             case 'Italian':
                 voiceId = ELEVENLABS_VOICES.SOFT;
                 break;
+
+            case 'Farsi':
+                voiceId = ELEVENLABS_VOICES.AUTHORITATIVE;
+                break;
+
             default:
                 voiceId = ELEVENLABS_VOICES.CLEAR;
                 break;
         }
+
+        console.log(`⚙️ Config: Model=${modelId} | Voice=${Object.keys(ELEVENLABS_VOICES).find(key => ELEVENLABS_VOICES[key as keyof typeof ELEVENLABS_VOICES] === voiceId)}`);
 
         // --- 3. INTELLIGENT CACHE LOOKUP (ElevenLabs Only) ---
         // "if other click on same word and if he is not in pro plan then it should look database"
@@ -141,7 +201,7 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
             // If we are here, Cache missed.
             // Standard User cannot generate ElevenLabs.
             // Return 404 or specific status so Client knows to use window.speechSynthesis
-            console.log(`� Standard User - Cache Miss - Falling back to Browser TTS`);
+            console.log(`🚫 Standard User - Cache Miss - Falling back to Browser TTS`);
             res.status(404).json({ error: 'Audio not found in cache. Using browser fallback.' });
             return;
         }
