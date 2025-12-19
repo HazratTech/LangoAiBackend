@@ -1,7 +1,6 @@
 import { type Request, type Response } from 'express';
 import crypto from 'crypto';
-import { getPricingForCountry, detectCountry, createRazorpayOrder, verifyRazorpaySignature } from '../services/paymentService.js';
-import { addTokens } from '../services/tokenService.js';
+import { getPricingForCountry, detectCountry, createRazorpayOrder, createRazorpaySubscription, cancelRazorpaySubscription, findPlanConfig, fetchRazorpaySubscription } from '../services/paymentService.js';
 import User from '../models/User.js';
 
 interface AuthRequest extends Request {
@@ -37,7 +36,6 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
         const { planId, amount, currency } = req.body;
 
         const auth = (req as any).auth;
-        console.log("Auth Object:", auth);
         const userId = auth?.userId;
 
         if (!userId) {
@@ -45,8 +43,68 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
             return;
         }
 
-        if (!planId || !amount || !currency) {
-            res.status(400).json({ error: 'Missing required fields' });
+        // CHECK: Is this a Subscription Plan?
+        // Match by ID + Amount to find correct variant
+        const planConfig = findPlanConfig({ planId, amount });
+
+        if (planConfig && planConfig.razorpayPlanId) {
+            // Fetch User to check current status
+            const user = await User.findOne({ googleId: userId as string });
+            let startAt: Date | undefined = undefined;
+            let actionType = 'new'; // 'new', 'upgrade', 'queue'
+
+            if (user) {
+                const TIER_LEVELS: any = { 'Free': 0, 'Tier1': 1, 'Tier2': 2, 'Tier3': 3 };
+                const currentLevel = TIER_LEVELS[user.tier || 'Free'];
+                const newLevel = TIER_LEVELS[planConfig.tier || 'Free'];
+
+                // Fix: Include 'cancelled' users if they still have time left
+                // This prevents "Renew" from starting immediately if they still have access
+                const hasRemainingTime = user.subscriptionEndDate && user.subscriptionEndDate > new Date();
+                const canQueue = ['active', 'cancelled'].includes(user.subscriptionStatus || '') && hasRemainingTime;
+
+                if (canQueue) {
+                    if (newLevel > currentLevel) {
+                        // UPGRADE: Immediate Switch
+                        // Cancel old sub so new one can take over
+                        // Only try to cancel if it's actually active in Razorpay's eyes (not already cancelled locally)
+                        if (user.subscriptionStatus === 'active' && user.razorpaySubscriptionId) {
+                            console.log(`Upgrading: Cancelling old sub ${user.razorpaySubscriptionId}`);
+                            try {
+                                await cancelRazorpaySubscription(user.razorpaySubscriptionId);
+                            } catch (e) {
+                                console.warn("Failed to cancel old sub during upgrade", e);
+                            }
+                        }
+                        actionType = 'upgrade';
+                    } else {
+                        // DOWNGRADE / CROSSGRADE / RENEWAL: Queue it
+                        // Start AFTER current ends
+                        startAt = user.subscriptionEndDate;
+                        actionType = 'queue';
+                        console.log(`Queueing new sub to start at: ${startAt}`);
+                    }
+                }
+            }
+
+            // Create SUBSCRIPTION
+            console.log(`Creating Subscription for Plan: ${planId} (${planConfig.razorpayPlanId}) User: ${userId}`);
+            const sub = await createRazorpaySubscription(planConfig.razorpayPlanId, userId, startAt);
+
+            res.status(200).json({
+                id: sub.id, // Subscription ID
+                isSubscription: true,
+                currency: currency || 'INR',
+                amount: amount, // Optional for sub
+                actionType: actionType,
+                startAt: startAt
+            });
+            return;
+        }
+
+        // Fallback: One-Time Order
+        if (!amount || !currency) {
+            res.status(400).json({ error: 'Missing required fields for order' });
             return;
         }
 
@@ -60,51 +118,112 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
 
 export const verifyPayment = async (req: AuthRequest, res: Response): Promise<void> => {
     try {
-        const { razorpay_order_id, razorpay_payment_id, razorpay_signature, planTokens, planName } = req.body;
+        const {
+            razorpay_order_id,
+            razorpay_payment_id,
+            razorpay_signature,
+            razorpay_subscription_id,
+            planTokens,
+            planName
+        } = req.body;
 
         if (!process.env.RAZORPAY_KEY_SECRET) {
-            console.error("CRITICAL: RAZORPAY_KEY_SECRET is not set in environment variables!");
             res.status(500).json({ error: "Server misconfiguration: Payment Secret Missing" });
             return;
         }
 
-        const sign = razorpay_order_id + "|" + razorpay_payment_id;
-        const expectedSign = crypto
-            .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-            .update(sign.toString())
-            .digest("hex");
+        let isValid = false;
 
-        if (razorpay_signature === expectedSign) {
+        // Verify SUBSCRIPTION Signature
+        // Format: payment_id + "|" + subscription_id
+        if (razorpay_subscription_id) {
+            const text = razorpay_payment_id + "|" + razorpay_subscription_id;
+            const expectedSign = crypto
+                .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+                .update(text.toString())
+                .digest("hex");
+            isValid = (expectedSign === razorpay_signature);
+        }
+        // Verify ORDER Signature
+        else {
+            const sign = razorpay_order_id + "|" + razorpay_payment_id;
+            const expectedSign = crypto
+                .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+                .update(sign.toString())
+                .digest("hex");
+            isValid = (razorpay_signature === expectedSign);
+        }
+
+        if (isValid) {
             // Payment Success
             const userId = req.auth?.userId;
             if (!userId) {
-                console.error("Verify Payment: Missing User ID");
-                res.status(400).json({ error: 'User ID missing during verification' });
+                res.status(401).json({ error: "Unauthorized" });
                 return;
             }
 
-            const user = await User.findOne({ googleId: userId });
+            const user = await User.findOne({ googleId: userId as string });
+
             if (user) {
-                user.tokens += planTokens || 0;
+                let shouldUpdateProfile = true;
 
-                // Update Tier Logic & Expiry
-                if (planName === 'Pro Power Plan') user.tier = 'Tier2';
-                else if (planName === 'Standard Plan' || planName === 'Global Standard') user.tier = 'Tier1';
+                // Check Subscription Start Time (Prevent Instant Update for Queued Subs)
+                if (razorpay_subscription_id) {
+                    try {
+                        const sub = await fetchRazorpaySubscription(razorpay_subscription_id);
+                        if (sub && sub.start_at) {
+                            const startAt = new Date(sub.start_at * 1000);
+                            const now = new Date();
+                            // If start time is more than 5 minutes in future, it's QUEUED
+                            if (startAt.getTime() > (now.getTime() + 5 * 60 * 1000)) {
+                                console.log(`Subscription ${razorpay_subscription_id} is QUEUED for ${startAt}. Skipping immediate profile update.`);
+                                shouldUpdateProfile = false;
 
-                // Set Subscription Dates
-                const now = new Date();
-                const expiry = new Date(now);
-                expiry.setDate(expiry.getDate() + 30); // 30 Days validity
+                                // Save Queue Details
+                                user.queuedSubscriptionId = razorpay_subscription_id;
+                                user.queuedStartDate = startAt;
+                                // Map Plan Name to ID for UI
+                                if (planName === 'Pro Power Plan') user.queuedPlanId = 'tier2';
+                                else if (planName === 'Standard Plan' || planName === 'Global Standard') user.queuedPlanId = 'tier1';
 
-                user.subscriptionDate = now;
-                user.subscriptionEndDate = expiry;
-                user.autoRenew = true; // Assume auto-renew is desired on purchase
+                                await user.save();
+                            }
+                        }
+                    } catch (err) {
+                        console.error("Failed to check subscription status", err);
+                    }
+                }
 
-                await user.save();
+                if (shouldUpdateProfile) {
+                    user.tokens += planTokens || 0;
+
+                    // Fallback Tier Update (since we might not have exact plan details here if it was client-side driven for verification)
+                    if (planName === 'Pro Power Plan') user.tier = 'Tier2';
+                    else if (planName === 'Standard Plan' || planName === 'Global Standard') user.tier = 'Tier1';
+
+                    const now = new Date();
+                    const expiry = new Date(now);
+                    expiry.setDate(expiry.getDate() + 30);
+
+                    user.subscriptionDate = now;
+                    user.subscriptionEndDate = expiry;
+                    user.autoRenew = !!razorpay_subscription_id;
+
+                    // Store Subscription Details
+                    if (razorpay_subscription_id) {
+                        user.razorpaySubscriptionId = razorpay_subscription_id;
+                        user.subscriptionStatus = 'active';
+                        // We can't easily get razorpayPlanId here without looking up, but it's optional for now
+                    }
+
+                    await user.save();
+                } else {
+                    console.log("Future Subscription Verified. Mandate Active. Waiting for webhook to start benefits.");
+                }
             }
-            res.status(200).json({ success: true, message: 'Payment verified, tokens added, and tier updated!' });
+            res.status(200).json({ success: true, message: 'Payment verified, ecosystem updated.' });
         } else {
-            console.error("Signature Mismatch:", { expected: expectedSign, received: razorpay_signature });
+            console.error("Signature Mismatch");
             res.status(400).json({ error: "Invalid payment signature" });
         }
 
@@ -118,29 +237,76 @@ export const cancelSubscription = async (req: AuthRequest, res: Response): Promi
     try {
         const userId = req.auth?.userId;
         if (!userId) {
-            res.status(400).json({ message: 'User ID missing' });
+            res.status(401).json({ message: 'Unauthorized' });
             return;
         }
-        const user = await User.findOne({ googleId: userId });
+
+        const user = await User.findOne({ googleId: userId as string });
+
         if (!user) {
             res.status(404).json({ message: 'User not found' });
             return;
         }
 
-        // Realistic Cancel: Just stop auto-renew, keep benefits until expiry
+        // 1. If it's a Real Razorpay Sub, cancel via API
+        if (user.razorpaySubscriptionId && user.subscriptionStatus === 'active') {
+            try {
+                await cancelRazorpaySubscription(user.razorpaySubscriptionId);
+                user.subscriptionStatus = 'cancelled';
+            } catch (apiError) {
+                console.warn("Failed to cancel on Razorpay (might already be cancelled):", apiError);
+                // Continue to update local state anyway
+            }
+        }
+
+        // 2. Update Local State
         user.autoRenew = false;
 
-        // In a real app with Razorpay Subscriptions, we would call:
-        // await razorpay.subscriptions.cancel(user.subscriptionId);
-
         await user.save();
+
         res.status(200).json({
-            message: 'Auto-renewal turned off. Your plan remains active until the end of the billing period.',
+            message: 'Subscription cancelled. You retain access until the end of the billing period.',
             expiry: user.subscriptionEndDate
         });
     } catch (error) {
         console.error("Cancel Subscription Error:", error);
         res.status(500).json({ error: 'Failed to cancel subscription' });
+    }
+};
+
+export const cancelQueuedSubscription = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const userId = req.auth?.userId;
+        if (!userId) {
+            res.status(401).json({ message: 'Unauthorized' });
+            return;
+        }
+
+        const user = await User.findOne({ googleId: userId as string });
+        if (!user || !user.queuedSubscriptionId) {
+            res.status(404).json({ message: 'No queued subscription found' });
+            return;
+        }
+
+        // Cancel on Razorpay
+        try {
+            await cancelRazorpaySubscription(user.queuedSubscriptionId);
+        } catch (e) {
+            console.warn("Razorpay cancel failed, removing local record anyway", e);
+        }
+
+        // Clear Local State
+        // Clear Local State
+        await User.updateOne(
+            { _id: user._id },
+            { $unset: { queuedSubscriptionId: 1, queuedPlanId: 1, queuedStartDate: 1 } }
+        );
+
+        res.status(200).json({ success: true, message: 'Scheduled change cancelled.' });
+
+    } catch (error) {
+        console.error("Cancel Queued Error:", error);
+        res.status(500).json({ error: 'Failed to cancel scheduled change' });
     }
 };
 

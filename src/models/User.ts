@@ -12,6 +12,16 @@ export interface IUser extends Document {
     subscriptionDate?: Date;
     subscriptionEndDate?: Date;
     autoRenew: boolean;
+    // Subscription Tracking
+    razorpaySubscriptionId?: string;
+    razorpayPlanId?: string;
+    subscriptionStatus?: 'active' | 'cancelled' | 'expired' | 'past_due';
+
+    // Queued Subscription
+    queuedSubscriptionId?: string;
+    queuedPlanId?: string;
+    queuedStartDate?: Date;
+
     lastDailyClaim?: Date;
     targetLanguage: string;
     nativeLanguage: string;
@@ -54,6 +64,17 @@ const UserSchema = new Schema<IUser>(
         subscriptionDate: { type: Date }, // Start date
         subscriptionEndDate: { type: Date }, // Expiry date
         autoRenew: { type: Boolean, default: false }, // User intent
+
+        // Subscription Tracking (New)
+        razorpaySubscriptionId: { type: String },
+        razorpayPlanId: { type: String },
+        subscriptionStatus: { type: String, enum: ['active', 'cancelled', 'expired', 'past_due'], default: 'expired' },
+
+        // Queued Subscription (Downgrades/Crossgrades)
+        queuedSubscriptionId: { type: String },
+        queuedPlanId: { type: String },
+        queuedStartDate: { type: Date },
+
         lastDailyClaim: { type: Date }, // For daily rewards verification
 
         // Referral System

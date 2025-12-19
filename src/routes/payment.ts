@@ -1,13 +1,17 @@
 import { Router } from 'express';
-import { getPricing, createOrder, verifyPayment, cancelSubscription, getKey } from '../controllers/paymentController.js';
+import { getPricing, createOrder, verifyPayment, cancelSubscription, cancelQueuedSubscription, getKey } from '../controllers/paymentController.js';
+import { handleRazorpayWebhook } from '../controllers/webhookController.js';
 import { requireAuth } from '../middleware/auth.js';
 
 const router = Router();
 
-router.get('/pricing', getPricing); // Public or Auth? Maybe public to show pricing before login, but usually needs IP. Public is fine.
+router.get('/pricing', getPricing); // Public
 router.get('/key', getKey); // Public for client fallback
+router.post('/webhook', handleRazorpayWebhook); // PUBLIC: Called by Razorpay
+
 router.post('/create-order', requireAuth, createOrder);
 router.post('/verify', requireAuth, verifyPayment);
 router.post('/cancel', requireAuth, cancelSubscription);
+router.post('/cancel-queued', requireAuth, cancelQueuedSubscription);
 
 export default router;

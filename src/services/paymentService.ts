@@ -19,23 +19,52 @@ export const REGIONS = {
 };
 
 export const PRICING_TIERS = {
-    EMERGING: { // SE Asia & Africa
-        currency: 'INR', // Using INR as base for simplicity in Razorpay for these regions or specific currency? 
-        // Razorpay handles currency conversion but charging INR to a Nigerian card might be weird. 
-        // User specified "₹149/month (~$1.80)" for this group. 
-        // If the user wants to charge INR for all these countries, we use INR.
+    EMERGING: { // SE Asia & Africa (~$1.80 & ~$6.00)
+        currency: 'INR',
         currencyCode: 'INR',
         plans: [
-            { id: 'standard', name: 'Standard Plan', amount: 14900, tokens: 300, description: '300 AI Interactions' },
-            { id: 'pro', name: 'Pro Power Plan', amount: 49900, tokens: 1500, description: '1,500 AI Interactions' },
+            {
+                id: 'standard',
+                name: 'Standard Plan',
+                amount: 14900,
+                tokens: 300,
+                tier: 'Tier1',
+                description: '300 AI Interactions',
+                razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_STANDARD
+            },
+            {
+                id: 'pro',
+                name: 'Pro Power Plan',
+                amount: 49900,
+                tokens: 1500,
+                tier: 'Tier2',
+                description: '1,500 AI Interactions',
+                razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_PRO
+            },
         ]
     },
-    GLOBAL: { // US, EU, Rest of World
-        currency: 'USD',
-        currencyCode: 'USD',
+    GLOBAL: {
+        currency: 'INR',
+        currencyCode: 'INR',
         plans: [
-            { id: 'standard', name: 'Global Standard', amount: 699, tokens: 300, description: '300 AI Interactions' }, // $6.99
-            { id: 'pro', name: 'Pro Power Plan', amount: 1499, tokens: 1500, description: '1,500 AI Interactions' }, // $14.99
+            {
+                id: 'standard',
+                name: 'Global Standard',
+                amount: 59900,
+                tokens: 300,
+                tier: 'Tier1',
+                description: '300 AI Interactions',
+                razorpayPlanId: process.env.RAZORPAY_PLAN_GLOBAL_STANDARD
+            },
+            {
+                id: 'pro',
+                name: 'Pro Power Plan',
+                amount: 129900,
+                tokens: 1500,
+                tier: 'Tier2',
+                description: '1,500 AI Interactions',
+                razorpayPlanId: process.env.RAZORPAY_PLAN_GLOBAL_PRO
+            },
         ]
     }
 };
@@ -60,24 +89,65 @@ export const getPricingForCountry = (countryCode: string, isApple: boolean = fal
     // Clone plans deeply to avoid mutation issues
     let plans = tier.plans.map(p => ({ ...p }));
 
-    // OS-based Pricing: Apple Users in Emerging Markets pay Global Rate converted to Local Currency
+    // OS-based Pricing: Apple Users in Emerging Markets pay Global Rate (Automatic now)
     if (isEmerging && isApple) {
-        plans = plans.map(p => {
-            // Standard: ~$7 (~₹600) -> Set to ₹599
-            if (p.id === 'standard') return { ...p, amount: 59900 };
-            // Pro: ~$15 (~₹1300) -> Set to ₹1299
-            if (p.id === 'pro') return { ...p, amount: 129900 };
-            return p;
-        });
+        // Force switch to GLOBAL Tier properties
+        tier = PRICING_TIERS.GLOBAL;
+        plans = tier.plans.map(p => ({ ...p }));
+        // No need to manually map amounts, Global Tier is already 599/1299 INR
     }
+
+    // Display Logic: Convert to USD for Global, Keep INR for Emerging
+    // Fixed Exchange Rate Assumption: 1 USD = 83.5 INR
+    const EXCHANGE_RATE = 83.5;
+    const symbol = isEmerging ? '₹' : '$';
+
+    const formattedPlans = plans.map(p => {
+        let displayAmount = (p.amount / 100).toFixed(2); // Default INR
+
+        if (!isEmerging) {
+            // Convert INR to USD for Global Display
+            const valInInr = p.amount / 100;
+            const valInUsd = valInInr / EXCHANGE_RATE;
+            displayAmount = valInUsd.toFixed(2);
+        }
+
+        return {
+            ...p,
+            displayAmount: displayAmount
+        };
+    });
 
     return {
         region: isEmerging ? 'Southeast Asia & Africa' : 'Global',
         code: countryCode,
         currency: tier.currency,
-        symbol: isEmerging ? '₹' : '$',
-        plans: plans
+        symbol: symbol,
+        plans: formattedPlans
     };
+};
+
+// Helper: Find Plan Config by ID + Amount (for Checkout) or RazorpayID (for Webhook)
+export const findPlanConfig = (criteria: { planId?: string, amount?: number, razorpayPlanId?: string }) => {
+    // Collect all possible variants
+    const allVariants = [
+        ...PRICING_TIERS.EMERGING.plans,
+        ...PRICING_TIERS.GLOBAL.plans
+    ];
+
+    if (criteria.razorpayPlanId) {
+        return allVariants.find(p => p.razorpayPlanId === criteria.razorpayPlanId);
+    }
+
+    if (criteria.planId) {
+        // If amount is provided, match strictly. Else match relaxed (first found).
+        if (criteria.amount) {
+            return allVariants.find(p => p.id === criteria.planId && p.amount === criteria.amount);
+        }
+        return allVariants.find(p => p.id === criteria.planId);
+    }
+
+    return null;
 };
 
 export const createRazorpayOrder = async (amount: number, currency: string) => {
@@ -90,6 +160,58 @@ export const createRazorpayOrder = async (amount: number, currency: string) => {
         const order = await razorpay.orders.create(options);
         return order;
     } catch (error) {
+        throw error;
+    }
+};
+
+export const createRazorpaySubscription = async (planId: string, userId?: string, startAt?: Date) => {
+    try {
+        const payload: any = {
+            plan_id: planId,
+            customer_notify: 1,
+            total_count: 120, // 10 years
+            quantity: 1,
+            notes: {
+                source: 'web_app',
+                userId: userId // Critical for Webhooks identifying the user
+            }
+        };
+
+        if (startAt) {
+            // Razorpay expects UNIX timestamp in seconds
+            // Verify startAt is in the future
+            if (startAt.getTime() > Date.now()) {
+                payload.start_at = Math.floor(startAt.getTime() / 1000);
+                console.log(`Scheduling Subscription for: ${startAt.toISOString()} (${payload.start_at})`);
+            }
+        }
+
+        const subscription = await razorpay.subscriptions.create(payload);
+        return subscription;
+    } catch (error) {
+        console.error("Razorpay Sub Create Error:", error);
+        throw error;
+    }
+};
+
+export const fetchRazorpaySubscription = async (subscriptionId: string) => {
+    try {
+        const sub = await razorpay.subscriptions.fetch(subscriptionId);
+        return sub;
+    } catch (error) {
+        console.error("Fetch Sub Error:", error);
+        return null;
+    }
+};
+
+export const cancelRazorpaySubscription = async (subscriptionId: string) => {
+    try {
+        // Cancel at the end of the current billing cycle
+        // @ts-ignore - Types might be missing for cancel on specific instance? No, SDK supports it.
+        const result = await razorpay.subscriptions.cancel(subscriptionId, false);
+        return result;
+    } catch (error) {
+        console.error("Razorpay Sub Cancel Error:", error);
         throw error;
     }
 };
