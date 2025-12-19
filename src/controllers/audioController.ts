@@ -111,7 +111,7 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
             INDONESIAN: "i8CJLmX03JoyL7Dl2LaT", // Firman
             RUSSIAN: "dHAwRJVaEPhU907QLTPW",  // Natalia
             GERMAN: "lx8LAX2EUAKftVz0Dk5z",   // Juan
-            KOREAN: "yUhh6u2RvOjeCsWPEaEg"    // Dan
+            KOREAN: "bciERhbhQhAIWwvnQA7H"    // Seongmin Yoo
         };
 
         // ElevenLabs Setup
