@@ -30,6 +30,9 @@ export interface IUser extends Document {
     // Ad Rewards
     lastAdWatch?: Date;
     dailyAdCount?: number;
+    // Personalization
+    learningGoal?: string;
+    ageGroup?: string;
 }
 
 const UserSchema = new Schema<IUser>(
@@ -69,6 +72,11 @@ const UserSchema = new Schema<IUser>(
         currentStreak: { type: Number, default: 0 },
         lastLogin: { type: Date, default: Date.now },
         lastStudyDate: { type: Date }, // Track last study session for streak
+
+        // Personalization
+        learningGoal: { type: String }, // e.g. "Travel", "Career", "Brain Training"
+        ageGroup: { type: String }, // e.g. "14-18", "19-24", "25-34"
+
         languageProgress: {
             type: Map,
             of: new Schema({

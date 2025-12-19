@@ -88,8 +88,8 @@ export const verifyPayment = async (req: AuthRequest, res: Response): Promise<vo
                 user.tokens += planTokens || 0;
 
                 // Update Tier Logic & Expiry
-                if (planName === 'Pro Power Plan') user.tier = 'Tier1';
-                else if (planName === 'Standard Plan' || planName === 'Global Standard') user.tier = 'Tier2';
+                if (planName === 'Pro Power Plan') user.tier = 'Tier2';
+                else if (planName === 'Standard Plan' || planName === 'Global Standard') user.tier = 'Tier1';
 
                 // Set Subscription Dates
                 const now = new Date();

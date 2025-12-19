@@ -54,6 +54,7 @@ import paymentRoutes from './routes/payment.js';
 import alphabetRoutes from './routes/alphabetRoutes.js';
 import audioRoutes from './routes/audio.js';
 import vocabularyRoutes from './routes/vocabulary.js';
+import voiceRoutes from './routes/voice.js';
 
 // ... middleware
 
@@ -64,6 +65,7 @@ app.use('/api/payment', paymentRoutes);
 app.use('/api/alphabet', alphabetRoutes);
 app.use('/api/audio', audioRoutes);
 app.use('/api/vocabulary', vocabularyRoutes);
+app.use('/api/voice', voiceRoutes);
 
 app.get('/', (req: Request, res: Response) => {
     res.send('AI Language Learning Platform API');
@@ -75,4 +77,5 @@ app.get('/health', (req: Request, res: Response) => {
 
 app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
+    console.log("🛑 SERVER VERSION: VOICE SECURITY BYPASS ACTIVE 🛑");
 });

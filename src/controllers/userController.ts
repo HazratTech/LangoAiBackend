@@ -1,5 +1,6 @@
 import { type Request, type Response } from 'express';
 import User from '../models/User.js';
+import TokenLog from '../models/TokenLog.js';
 import { getOrSyncUser } from '../utils/userSync.js';
 import { addTokens } from '../services/tokenService.js';
 import crypto from 'crypto';
@@ -103,12 +104,14 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
     try {
         // @ts-ignore
         const userId = req.auth.userId;
-        const { displayName, targetLanguage, nativeLanguage, onboardingCompleted } = req.body;
+        const { displayName, targetLanguage, nativeLanguage, onboardingCompleted, learningGoal, ageGroup } = req.body;
 
         const updates: any = {};
         if (displayName) updates.displayName = displayName;
         if (targetLanguage) updates.targetLanguage = targetLanguage;
         if (nativeLanguage) updates.nativeLanguage = nativeLanguage;
+        if (learningGoal) updates.learningGoal = learningGoal;
+        if (ageGroup) updates.ageGroup = ageGroup;
         if (typeof onboardingCompleted === 'boolean') updates.onboardingCompleted = onboardingCompleted;
 
         if (Object.keys(updates).length === 0) {
@@ -157,18 +160,30 @@ export const claimDailyTokens = async (req: Request, res: Response): Promise<voi
             return;
         }
 
-        // Add Tokens
-        // Fixed: addTokens expects googleId, not _id
-        await addTokens(user.googleId as string, 5, 'daily_claim');
-
-        // Update last claim time
+        // Add Tokens & Update Claim Time LOCALLY first
+        const REWARD_AMOUNT = 5;
+        user.tokens = (user.tokens || 0) + REWARD_AMOUNT;
         user.lastDailyClaim = now;
+
+        // Save Updates (Atomic Document Update)
         await user.save();
+
+        // Independent Logging (using TokenLog explicitly as requested)
+        try {
+            await TokenLog.create({
+                userId: user._id,
+                action: 'daily_claim',
+                amount: REWARD_AMOUNT,
+                timestamp: new Date()
+            });
+        } catch (logErr) {
+            console.warn('Failed to log daily claim:', logErr);
+        }
 
         res.status(200).json({
             success: true,
             message: 'Daily tokens claimed!',
-            tokens: user.tokens
+            tokens: user.tokens // Returns NEW balance
         });
 
     } catch (error) {
