@@ -125,7 +125,7 @@ async function handleSubscriptionCharged(payload: any) {
     const { fetchRazorpayInvoice } = await import('../services/paymentService.js');
     if (invoiceId) {
         const invoice = await fetchRazorpayInvoice(invoiceId);
-        if (invoice) invoiceUrl = invoice.short_url;
+        if (invoice && invoice.short_url) invoiceUrl = invoice.short_url;
     }
 
     // Give Rewards (Renew)
