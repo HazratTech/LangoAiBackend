@@ -232,3 +232,23 @@ export const verifyRazorpaySignature = (orderId: string, paymentId: string, sign
 
     return generated_signature === signature;
 };
+
+export const fetchRazorpayPayment = async (paymentId: string) => {
+    try {
+        const payment = await razorpay.payments.fetch(paymentId);
+        return payment;
+    } catch (error) {
+        console.error("Fetch Payment Error:", error);
+        return null;
+    }
+};
+
+export const fetchRazorpayInvoice = async (invoiceId: string) => {
+    try {
+        const invoice = await razorpay.invoices.fetch(invoiceId);
+        return invoice;
+    } catch (error) {
+        console.error("Fetch Invoice Error:", error);
+        return null;
+    }
+};

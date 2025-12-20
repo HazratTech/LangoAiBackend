@@ -17,6 +17,9 @@ export interface IUser extends Document {
     razorpayPlanId?: string;
     subscriptionStatus?: 'active' | 'cancelled' | 'expired' | 'past_due';
 
+    // Usage Tracking (For Refunds)
+    periodTokensUsed: number;
+
     // Queued Subscription
     queuedSubscriptionId?: string;
     queuedPlanId?: string;
@@ -43,6 +46,15 @@ export interface IUser extends Document {
     // Personalization
     learningGoal?: string;
     ageGroup?: string;
+    // Privacy & Settings
+    isPublic: boolean;
+    preferences: {
+        notifications: {
+            marketing: boolean;
+            reminders: boolean;
+            weeklyReport: boolean;
+        };
+    };
 }
 
 const UserSchema = new Schema<IUser>(
@@ -69,6 +81,9 @@ const UserSchema = new Schema<IUser>(
         razorpaySubscriptionId: { type: String },
         razorpayPlanId: { type: String },
         subscriptionStatus: { type: String, enum: ['active', 'cancelled', 'expired', 'past_due'], default: 'expired' },
+
+        // Usage Tracking (Reset on Renewal)
+        periodTokensUsed: { type: Number, default: 0 },
 
         // Queued Subscription (Downgrades/Crossgrades)
         queuedSubscriptionId: { type: String },
@@ -97,6 +112,16 @@ const UserSchema = new Schema<IUser>(
         // Personalization
         learningGoal: { type: String }, // e.g. "Travel", "Career", "Brain Training"
         ageGroup: { type: String }, // e.g. "14-18", "19-24", "25-34"
+
+        // Privacy & Settings
+        isPublic: { type: Boolean, default: true },
+        preferences: {
+            notifications: {
+                marketing: { type: Boolean, default: true },
+                reminders: { type: Boolean, default: true },
+                weeklyReport: { type: Boolean, default: true }
+            }
+        },
 
         languageProgress: {
             type: Map,

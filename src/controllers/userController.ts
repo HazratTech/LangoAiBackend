@@ -1,8 +1,10 @@
 import { type Request, type Response } from 'express';
 import User from '../models/User.js';
+import Transaction from '../models/Transaction.js';
 import TokenLog from '../models/TokenLog.js';
 import { getOrSyncUser } from '../utils/userSync.js';
 import { addTokens } from '../services/tokenService.js';
+import { cancelRazorpaySubscription } from '../services/paymentService.js';
 import crypto from 'crypto';
 
 // Helper to sum XP across all languages
@@ -75,7 +77,9 @@ export const getUserStats = async (req: Request, res: Response): Promise<void> =
             referralCode: user.referralCode,
             referralCount: user.referralCount,
             dailyAdCount: user.dailyAdCount,
-            onboardingCompleted: user.onboardingCompleted
+            onboardingCompleted: user.onboardingCompleted,
+            isPublic: user.isPublic,
+            preferences: user.preferences
         });
     } catch (error) {
         console.error('Stats Error:', error);
@@ -108,7 +112,7 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
     try {
         // @ts-ignore
         const userId = req.auth.userId;
-        const { displayName, targetLanguage, nativeLanguage, onboardingCompleted, learningGoal, ageGroup } = req.body;
+        const { displayName, targetLanguage, nativeLanguage, onboardingCompleted, learningGoal, ageGroup, isPublic, preferences } = req.body;
 
         const updates: any = {};
         if (displayName) updates.displayName = displayName;
@@ -117,6 +121,15 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
         if (learningGoal) updates.learningGoal = learningGoal;
         if (ageGroup) updates.ageGroup = ageGroup;
         if (typeof onboardingCompleted === 'boolean') updates.onboardingCompleted = onboardingCompleted;
+
+        // Settings Updates
+        if (typeof isPublic === 'boolean') updates.isPublic = isPublic;
+        if (preferences) {
+            // Use dot notation for nested updates to avoid overwriting entire object if partial
+            if (typeof preferences.notifications?.marketing === 'boolean') updates['preferences.notifications.marketing'] = preferences.notifications.marketing;
+            if (typeof preferences.notifications?.reminders === 'boolean') updates['preferences.notifications.reminders'] = preferences.notifications.reminders;
+            if (typeof preferences.notifications?.weeklyReport === 'boolean') updates['preferences.notifications.weeklyReport'] = preferences.notifications.weeklyReport;
+        }
 
         if (Object.keys(updates).length === 0) {
             res.status(400).json({ error: 'No fields to update' });
@@ -294,5 +307,77 @@ export const claimReferral = async (req: Request, res: Response): Promise<void> 
     } catch (error) {
         console.error('Referral Claim Error:', error);
         res.status(500).json({ error: 'Failed to claim referral' });
+    }
+};
+
+export const deleteAccount = async (req: Request, res: Response): Promise<void> => {
+    try {
+        // @ts-ignore
+        const userId = req.auth.userId;
+        if (!userId) {
+            res.status(401).json({ error: 'Unauthorized' });
+            return;
+        }
+
+        // Find user first to get Mongo ID
+        const user = await User.findOne({ googleId: userId });
+        if (!user) {
+            res.status(404).json({ error: 'User not found' });
+            return;
+        }
+
+
+
+        // DEEP CLEANUP: Fix for orphaned subscriptions (Double Billing Bug)
+        // Find ALL subscription IDs ever associated with this user from their transaction history.
+        // This catches any "zombie" subscriptions that might be active on Razorpay but not current in our DB.
+        const allTransactions = await Transaction.find({
+            userId: user._id,
+            razorpaySubscriptionId: { $exists: true, $ne: null }
+        }).select('razorpaySubscriptionId');
+
+        const allSubIds = new Set<string>();
+        // Add current active sub
+        if (user.razorpaySubscriptionId) allSubIds.add(user.razorpaySubscriptionId);
+        // Add queued sub
+        if (user.queuedSubscriptionId) allSubIds.add(user.queuedSubscriptionId);
+        // Add historic subs
+        allTransactions.forEach(tx => {
+            if (tx.razorpaySubscriptionId) allSubIds.add(tx.razorpaySubscriptionId);
+        });
+
+        console.log(`Deep Cleanup: Found ${allSubIds.size} potential subscriptions to cancel for user ${user._id}`);
+
+        // Cancel ALL found subscriptions
+        for (const subId of allSubIds) {
+            try {
+                console.log(`Deep Cleanup: Cancelling subscription ${subId}`);
+                await cancelRazorpaySubscription(subId);
+            } catch (subError) {
+                // Ignore "already cancelled" or "not found" errors, log others.
+                console.warn(`Deep Cleanup: Failed to cancel sub ${subId} (likely already cancelled)`, subError);
+            }
+        }
+
+        // Check for queued subscription and cancel it
+        if (user.queuedSubscriptionId) {
+            try {
+                console.log(`Canceling queued subscription ${user.queuedSubscriptionId} for user ${user._id}`);
+                await cancelRazorpaySubscription(user.queuedSubscriptionId);
+            } catch (queueError) {
+                console.error('Failed to cancel queued subscription during account deletion:', queueError);
+            }
+        }
+
+        // Delete all transactions associated with this user
+        await Transaction.deleteMany({ userId: user._id });
+
+        // Delete the user record
+        await User.deleteOne({ _id: user._id });
+
+        res.status(200).json({ message: 'Account deleted successfully' });
+    } catch (error) {
+        console.error('Delete Account Error:', error);
+        res.status(500).json({ error: 'Failed to delete account' });
     }
 };

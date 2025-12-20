@@ -21,8 +21,9 @@ export async function deductTokens(userId: string, amount: number, action: strin
             return false;
         }
 
-        // Deduct tokens
+        // Deduct tokens & Track Usage
         user.tokens -= amount;
+        user.periodTokensUsed = (user.periodTokensUsed || 0) + amount;
         await user.save({ session });
 
         // Log transaction
