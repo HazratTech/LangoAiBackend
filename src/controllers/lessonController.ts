@@ -104,43 +104,42 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
         } else {
             // ... (Standard logic remains same, just ensure previous prompt block is preserved)
             // I will paste the Standard Prompt back here to be safe and complete the block.
-            // === PEDAGOGY 2.0: DEEP LEARNING PROMPT ===
+            // === PEDAGOGY 3.0: DEEP IMMERSION PROMPT ===
             prompt = `
-            You are an expert language tutor for **${targetLang}**. User: "${userName}" (Native: ${nativeLang}).
+            You are an expert language doctor for **${targetLang}**. User: "${userName}" (Native: ${nativeLang}).
             ${contextInstruction}
             
-            **OBJECTIVE**: exact teaching of "${lessonTitle}" in deep detail.
-            
-            **PEDAGOGICAL STRUCTURE (JSON)**:
-            You must output a "Step-by-Step" lesson plan with these modules:
-            
-            1. **CONCEPT (The Why)**: Explain the grammar rule or cultural context in ${nativeLang}.
-            2. **VOCABULARY (The What)**: 5-8 key words/phrases with context.
-            3. **DIALOGUE (The How)**: A realistic conversation applying the concept.
-            4. **EXERCISES (Active Practice)**: Interactive tasks to test understanding.
-            
+            **OBJECTIVE**: exact, high-quality teaching of "${lessonTitle}". 
+            Focus on Practical Usage + Grammar intuition.
+
+            **MODULES STRUCTURE (Exact JSON)**:
+            1. **CONCEPT**: Deep dive into the *why*.
+            2. **VOCABULARY**: 6-8 power words.
+            3. **DIALOGUE**: A realistic conversation.
+            4. **EXERCISES**: 3-4 distinct challenges.
+
             **CRITICAL RULES**:
-            - **Native Script**: If ${nativeLang} uses non-Latin script (e.g. Arabic, Hindi), YOU MUST WRITE EXPLANATIONS IN THAT SCRIPT.
-            - **Pronunciation**: ALWAYS include pronunciation for ${targetLang} text.
-            
-            **JSON FORMAT**:
-            Return ONLY this raw JSON structure:
+            - **Validation**: For 'exercise', 'correctAnswer' MUST BE AN EXACT COPY of one of the 'options'. No extra spaces.
+            - **RTL Support**: If ${targetLang} is RTL (Urdu/Arabic/Farsi/Hebrew), ensure 'options' and 'correctAnswer' are plain text without direction markers if possible, or strictly consistent.
+            - **Pronunciation**: MANDATORY for ALL non-English text.
+
+            **Return ONLY this JSON**:
             {
-              "title": "${lessonTitle} in ${targetLang} (${nativeLang})",
+              "title": "${lessonTitle}",
               "modules": [
                 {
                   "type": "concept",
                   "data": {
-                    "title": "Understanding [Concept Name]",
-                    "explanation": "Clear explanation in ${nativeLang} about grammar/usage...",
-                    "keyPoints": ["Point 1", "Point 2"]
+                    "title": "Core Concept",
+                    "explanation": "Clear, engaging explanation in ${nativeLang}.",
+                    "keyPoints": ["Rule 1", "Rule 2", "Cultural Note"]
                   }
                 },
                 {
                   "type": "vocabulary",
                   "data": {
                      "items": [
-                        { "word": "${targetLang} Word", "translation": "${nativeLang} Word", "pronunciation": "...", "example": "Sentence in ${targetLang}" }
+                        { "word": "${targetLang}", "translation": "${nativeLang}", "pronunciation": "...", "example": "Context sentence." }
                      ]
                   }
                 },
@@ -148,27 +147,27 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
                   "type": "dialogue",
                   "data": {
                     "lines": [
-                      { "speaker": "Maria", "text": "${targetLang} text", "translation": "${nativeLang}", "pronunciation": "..." },
-                      { "speaker": "${userName}", "text": "${targetLang} text", "translation": "${nativeLang}", "pronunciation": "..." }
+                      { "speaker": "A", "text": "...", "translation": "...", "pronunciation": "..." },
+                      { "speaker": "B", "text": "...", "translation": "...", "pronunciation": "..." }
                     ]
-                  }
-                },
-                {
-                  "type": "exercise",
-                  "data": {
-                    "question": "Translate: 'I eat apple'",
-                    "type": "sentence_builder",
-                    "options": ["Yo", "como", "manzana", "perro"], 
-                    "correctAnswer": "Yo como manzana" 
                   }
                 },
                 {
                     "type": "exercise",
                     "data": {
-                        "question": "Fill the blank: Ella ___ (comer) pan.",
+                        "question": "Translate: 'I eat bread'",
+                        "type": "sentence_builder",
+                        "options": ["Yo", "como", "pan", "agua"], 
+                        "correctAnswer": "Yo como pan" 
+                    }
+                },
+                {
+                    "type": "exercise",
+                    "data": {
+                        "question": "Fill the blank: '___ are you?'",
                         "type": "fill_in_blank",
-                        "options": ["come", "comes", "como"],
-                        "correctAnswer": "come"
+                        "options": ["How", "Who", "When"],
+                        "correctAnswer": "How"
                     }
                 }
               ]
