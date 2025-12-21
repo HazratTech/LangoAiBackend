@@ -1,3 +1,4 @@
+// Router Validation Check
 import { Router } from 'express';
 import { generateLesson, getLessons, getLesson, deleteLesson, completeLesson } from '../controllers/lessonController.js';
 import { requireAuth } from '../middleware/auth.js';

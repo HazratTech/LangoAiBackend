@@ -89,10 +89,15 @@ export const getUserStats = async (req: Request, res: Response): Promise<void> =
 
 export const getLeaderboard = async (req: Request, res: Response): Promise<void> => {
     try {
+        const count = await User.countDocuments({});
+        console.log(`[Leaderboard] Total Users in DB: ${count}`);
+
         const topUsers = await User.find({})
             .sort({ lessonsCompleted: -1 })
             .limit(10)
             .select('googleId displayName lessonsCompleted avatarUrl languageProgress'); // Added languageProgress
+
+        console.log(`[Leaderboard] Count Retrieved: ${topUsers.length}`);
 
         const leaderboard = topUsers.map(u => ({
             googleId: u.googleId,

@@ -3,12 +3,13 @@ import openai from '../config/openai.js';
 import Lesson from '../models/Lesson.js';
 import User from '../models/User.js';
 import Vocabulary from '../models/Vocabulary.js';
+import WordProgress from '../models/WordProgress.js';
 
 import { getNextLesson } from '../data/syllabus.js';
 
 export const generateLesson = async (req: Request, res: Response): Promise<void> => {
     try {
-        const { topic, difficulty } = req.body;
+        const { topic, difficulty, context, title } = req.body;
         // @ts-ignore
         const userId = req.auth.userId;
 
@@ -27,11 +28,14 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
 
         let selectedTopic = topic;
         let selectedDifficulty = difficulty || 'beginner';
-        let contextInstruction = "";
+        let contextInstruction = context ? `CONTEXT: ${context}` : ""; // Use provided context
         let syllabusInfo = null;
+        let lessonTitle = title || topic; // Use provided title if available
 
         // === CURRICULUM ENGINE ===
-        if (topic === 'Create' || !topic) {
+        // If topic is 'Create' (Auto Mode) OR we are strictly following syllabus (implied by missing topic/context)
+        // But if FrontEnd sends specific Topic + Context, we TRUST it (Syllabus Mode).
+        if (topic === 'Create') {
             // Get current progress for this language
             const progress = user?.languageProgress?.get(targetLang) as { xp: number, level: number, streak: number, currentUnit?: number, currentLesson?: number } | undefined || { currentUnit: 0, currentLesson: 0 };
 
@@ -39,6 +43,7 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
 
             if (syllabusInfo) {
                 selectedTopic = syllabusInfo.topic;
+                lessonTitle = syllabusInfo.title;
                 // Add context so AI acts like a mentor knowing where we are
                 contextInstruction = `
                 CONTEXT: The user is in "${syllabusInfo.unitTitle}".
@@ -46,22 +51,20 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
                 PREVIOUS CONTEXT: ${syllabusInfo.context}
                 MENTOR PERSONA: Be encouraging and personal. Use the student's name: "${userName}".
                 `;
-
-                // Optinally update user progress indices HERE or after completion?
-                // For a "Next Lesson" button, we usually advance the pointer *after* they finish.
-                // But to prevent regenerating the *same* lesson if they click 'New' again without finishing,
-                // we might want to differentiate "View Current" vs "Generate Next".
-                // For this MVP, let's assume 'generating' means they are attempting the next step.
-                // We will NOT increment DB index here; we'll rely on the frontend or a 'complete' action to advance.
-                // However, to ensure *variety* if they play it multiple times, the AI prompt is dynamic.
-                // BUT user asked for "Systematic", so it SHOULD be the same lesson content until mastered.
-                // actually, let's stick to the syllabus title.
             } else {
                 // Course finished? Fallback to random fun
                 const funTopics = ['Space Adventure', 'Magic Forest', 'Superheroes', 'Undersea World', 'Dinosaurs'];
                 selectedTopic = funTopics[Math.floor(Math.random() * funTopics.length)];
+                lessonTitle = selectedTopic;
                 contextInstruction = `User has finished the main course. Provide a fun, advanced bonus lesson for ${userName}.`;
             }
+        } else if (context) {
+            // Syllabus specific request from Tree
+            contextInstruction = `
+             CONTEXT: This is a specific lesson from the "${title || topic}" module.
+             SCENARIO: ${context}
+             MENTOR PERSONA: Be encouraging and personal. Use the student's name: "${userName}".
+             `;
         }
 
         const isExam = syllabusInfo?.type === 'exam';
@@ -101,59 +104,74 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
         } else {
             // ... (Standard logic remains same, just ensure previous prompt block is preserved)
             // I will paste the Standard Prompt back here to be safe and complete the block.
+            // === PEDAGOGY 2.0: DEEP LEARNING PROMPT ===
             prompt = `
-            You are a friendly, enthusiastic language tutor for a ${nativeLang} speaker named "${userName}" who is learning ${targetLang}.
+            You are an expert language tutor for **${targetLang}**. User: "${userName}" (Native: ${nativeLang}).
             ${contextInstruction}
             
-            **CURRENT OBJECTIVE**:
-            The Syllabus Topic is: "${syllabusInfo ? syllabusInfo.title : selectedTopic}" (This is a generic English title).
-            YOUR JOB is to teach this topic **IN ${targetLang}**.
+            **OBJECTIVE**: exact teaching of "${lessonTitle}" in deep detail.
             
-            Difficulty: ${selectedDifficulty}
-            Context: ${syllabusInfo?.context || ''}
+            **PEDAGOGICAL STRUCTURE (JSON)**:
+            You must output a "Step-by-Step" lesson plan with these modules:
             
-            IMPORTANT RULES:
-            - **TEACHING LANGUAGE**: You MUST explain EVERYTHING in **${nativeLang}**.
-            - **TARGET LANGUAGE**: Only use **${targetLang}** for the words/phrases being taught and examples.
-            - **NEVER** write the main explanations in ${targetLang}.
-            - Explain concepts in ${nativeLang}.
-            - Give examples in ${targetLang}.
+            1. **CONCEPT (The Why)**: Explain the grammar rule or cultural context in ${nativeLang}.
+            2. **VOCABULARY (The What)**: 5-8 key words/phrases with context.
+            3. **DIALOGUE (The How)**: A realistic conversation applying the concept.
+            4. **EXERCISES (Active Practice)**: Interactive tasks to test understanding.
             
-            **CRITICAL - SCRIPT ADAPTATION**:
-            1. **PRONUNCIATION**: For every ${targetLang} word/phrase, you MUST include the pronunciation.
-               - **IF ${nativeLang} uses a Non-Latin Script** (e.g., Bengali, Hindi, Arabic, Russian, etc.):
-                 - You MUST write the pronunciation in the **${nativeLang} SCRIPT**.
-                 - Do NOT use English/Latin characters for pronunciation.
-                 - Example (Urdu -> Bengali): "میرا نام" (**মেরা নাম**) - "আমার নাম"
-               - **IF ${nativeLang} uses Latin Script** (e.g., English, Spanish, French):
-                 - Use standard Romanization.
+            **CRITICAL RULES**:
+            - **Native Script**: If ${nativeLang} uses non-Latin script (e.g. Arabic, Hindi), YOU MUST WRITE EXPLANATIONS IN THAT SCRIPT.
+            - **Pronunciation**: ALWAYS include pronunciation for ${targetLang} text.
             
-            2. **USER NAME**:
-               - Transliterate the user's name "${userName}" into **${nativeLang} script** if it is currently in English.
-               - Use this localized name in the dialogue.
-
-            - **TRANSLATE the Lesson Title** "${syllabusInfo ? syllabusInfo.title : selectedTopic}" into ${targetLang} (with ${nativeLang} in brackets) and use that as the "title" in the JSON.
-                - **BOLD** (put double asterisks around text) **EVERY SINGLE** ${targetLang} word or phrase.
-                - **ALWAYS** provide '(Pronunciation) - "Translation"' after the bold text.
-                - In **Field Scenario**, bold the **ENTIRE** ${targetLang} sentence.
-                - Use clear line breaks for dialogue.
-                - Use > for tips.
-              
-              - Structure it like this:
-                - 👋 **Mission Brief**: 1-2 sentences intro.
-                - 🔑 **Key Intel**: Core concepts with pronunciation.
-                - 🗣️ **Field Scenario**:
-                  - Person A: **[Whole Sentence in ${targetLang}]** ([Pronunciation]) - "[Translation]"
-                  - Person B: **[Whole Sentence in ${targetLang}]** ([Pronunciation]) - "[Translation]"
-                  (NOTE: Include pronunciation and translation for EVERY dialogue line!)
-            
-            Return ONLY valid JSON:
+            **JSON FORMAT**:
+            Return ONLY this raw JSON structure:
             {
-                "title": "Translated Title (Original)",
-                "content": "## 👋 Mission Brief\n\nShort intro using localized name...\n\n## 🔑 Key Intel\n\n- **La casa** (lah kah-sah) means \"the house\".\n\n## 🗣️ Field Scenario\n\n- A: **¡Hola!** (oh-lah) - \"Hello!\"\n- B: **¡Hola! ¿Cómo estás?** (oh-lah koh-moh es-tas) - \"Hello! How are you?\"",
-                "vocabulary": [
-                  { "word": "Word in ${targetLang}", "translation": "${nativeLang}", "exampleSentence": "...", "difficulty": "${selectedDifficulty}" }
-                ]
+              "title": "${lessonTitle} in ${targetLang} (${nativeLang})",
+              "modules": [
+                {
+                  "type": "concept",
+                  "data": {
+                    "title": "Understanding [Concept Name]",
+                    "explanation": "Clear explanation in ${nativeLang} about grammar/usage...",
+                    "keyPoints": ["Point 1", "Point 2"]
+                  }
+                },
+                {
+                  "type": "vocabulary",
+                  "data": {
+                     "items": [
+                        { "word": "${targetLang} Word", "translation": "${nativeLang} Word", "pronunciation": "...", "example": "Sentence in ${targetLang}" }
+                     ]
+                  }
+                },
+                {
+                  "type": "dialogue",
+                  "data": {
+                    "lines": [
+                      { "speaker": "Maria", "text": "${targetLang} text", "translation": "${nativeLang}", "pronunciation": "..." },
+                      { "speaker": "${userName}", "text": "${targetLang} text", "translation": "${nativeLang}", "pronunciation": "..." }
+                    ]
+                  }
+                },
+                {
+                  "type": "exercise",
+                  "data": {
+                    "question": "Translate: 'I eat apple'",
+                    "type": "sentence_builder",
+                    "options": ["Yo", "como", "manzana", "perro"], 
+                    "correctAnswer": "Yo como manzana" 
+                  }
+                },
+                {
+                    "type": "exercise",
+                    "data": {
+                        "question": "Fill the blank: Ella ___ (comer) pan.",
+                        "type": "fill_in_blank",
+                        "options": ["come", "comes", "como"],
+                        "correctAnswer": "come"
+                    }
+                }
+              ]
             }
             `;
         }
@@ -192,23 +210,61 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
         const jsonString = aiResponse.replace(/```json/g, '').replace(/```/g, '').trim();
         const lessonData = JSON.parse(jsonString);
 
+        // === ADAPTER FOR LEGACY FRONTEND ===
+        // We must generate the markdown 'content' and flat 'vocabulary' from the new modules
+        // so that existing clients/views still work partially until mapped.
+        let legacyContent = "";
+        let legacyVocabulary: any[] = [];
+
+        // Extract Vocab
+        const vocabModule = lessonData.modules?.find((m: any) => m.type === 'vocabulary');
+        if (vocabModule && vocabModule.data?.items) {
+            legacyVocabulary = vocabModule.data.items.map((item: any) => ({
+                word: item.word,
+                translation: item.translation,
+                exampleSentence: item.example,
+                difficulty: selectedDifficulty
+            }));
+        }
+
+        // Generate Content Markdown
+        const conceptModule = lessonData.modules?.find((m: any) => m.type === 'concept');
+        if (conceptModule) {
+            legacyContent += `## 📚 Concept: ${conceptModule.data.title}\n\n${conceptModule.data.explanation}\n\n`;
+            if (conceptModule.data.keyPoints) {
+                legacyContent += conceptModule.data.keyPoints.map((kp: string) => `- ${kp}`).join('\n') + '\n\n';
+            }
+        }
+
+        const dialogueModule = lessonData.modules?.find((m: any) => m.type === 'dialogue');
+        if (dialogueModule) {
+            legacyContent += `## 🗣️ Dialogue\n\n`;
+            dialogueModule.data.lines.forEach((line: any) => {
+                legacyContent += `- **${line.speaker}**: ${line.text} *(${line.pronunciation})* - "${line.translation}"\n`;
+            });
+        }
+
+        // If content is still empty (fallback for fail), use a default
+        if (!legacyContent) legacyContent = "Lesson content generated in new format.";
+
         const newLesson = await Lesson.create({
             title: lessonData.title,
             topic: selectedTopic,
             difficulty: selectedDifficulty,
-            content: lessonData.content,
-            vocabulary: lessonData.vocabulary,
-            questions: lessonData.questions, // Store questions!
-            type: isExam ? 'exam' : 'lesson', // Explicit type
+            modules: lessonData.modules, // NEW: Store raw modules
+            content: legacyContent,      // NEW: Auto-generated markdown
+            vocabulary: legacyVocabulary, // NEW: Extracted vocab
+            questions: lessonData.questions || [], // Keep legacy questions if any
+            type: isExam ? 'exam' : 'lesson',
             language: targetLang,
             nativeLanguage: nativeLang,
             userId: userId
         });
 
         // === SAVE VOCABULARY GLOBALLY ===
-        if (lessonData.vocabulary && Array.isArray(lessonData.vocabulary)) {
+        if (legacyVocabulary.length > 0) {
             // Upsert each word to global dictionary
-            const vocabPromises = lessonData.vocabulary.map((vocab: any) => {
+            const vocabPromises = legacyVocabulary.map((vocab: any) => {
                 // CLEANUP: Remove Markdown (*, _) from word/translation if the AI included it
                 const cleanWord = vocab.word.replace(/[*_]/g, '').trim();
                 const cleanTranslation = vocab.translation.replace(/[*_]/g, '').trim();
@@ -227,7 +283,6 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
                     { upsert: true }
                 );
             });
-            // Execute in background (don't block response) or await if critical
             await Promise.all(vocabPromises);
         }
 
@@ -348,6 +403,40 @@ export const completeLesson = async (req: Request, res: Response): Promise<void>
         // Mark lesson as completed
         lesson.isCompleted = true;
         await lesson.save();
+
+        // === SRS SEEDING ===
+        // Add vocabulary to Review Queue if not already there
+        if (lesson.vocabulary && lesson.vocabulary.length > 0) {
+            const srsPromises = lesson.vocabulary.map(async (vocabItem: any) => {
+                // Find Global ID (Should exist from generation)
+                // Use regex? No, exact match. generateLesson cleaned it.
+                const cleanWord = vocabItem.word.replace(/[*_]/g, '').trim();
+
+                const globalVocab = await Vocabulary.findOne({
+                    word: cleanWord,
+                    language: lesson.language,
+                    nativeLanguage: lesson.nativeLanguage
+                });
+
+                if (globalVocab) {
+                    await WordProgress.updateOne(
+                        { userId: user._id, vocabularyId: globalVocab._id },
+                        {
+                            $setOnInsert: { // Only set defaults if NEW to SRS
+                                word: cleanWord,
+                                language: lesson.language,
+                                interval: 0,
+                                streak: 0,
+                                easeFactor: 2.5,
+                                nextReviewDate: new Date() // Due immediately/today
+                            }
+                        },
+                        { upsert: true }
+                    );
+                }
+            });
+            await Promise.all(srsPromises);
+        }
 
         // Helper to normalize date (midnight)
         const normalizeDate = (d: Date) => {

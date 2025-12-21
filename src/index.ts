@@ -32,6 +32,7 @@ const PORT = process.env.PORT || 5001;
 
 // Middleware
 import { enforceOrigin } from './middleware/security.js';
+import { requireAuth } from './middleware/auth.js';
 
 const allowedOrigins = [
     'http://localhost:3000',
@@ -60,14 +61,20 @@ app.use(helmet());
 app.use(morgan('dev'));
 app.use(express.json());
 
+
 // Routes
-import chatRoutes from './routes/chat.js';
 import lessonRoutes from './routes/lessons.js';
-import userRoutes from './routes/user.js';
+import chatRoutes from './routes/chat.js';
 import paymentRoutes from './routes/payment.js';
-import alphabetRoutes from './routes/alphabetRoutes.js';
-import audioRoutes from './routes/audio.js';
+import webhookRoutes from './routes/webhooks.js';
+import userRoutes from './routes/user.js';
+import adminRoutes from './routes/admin.js';
+import promoRoutes from './routes/promo.js';
 import vocabularyRoutes from './routes/vocabulary.js';
+import analyticsRoutes from './routes/analytics.js';
+import syllabusRoutes from './routes/syllabus.js';
+import alphabetRoutes from './routes/alphabet.js';
+import audioRoutes from './routes/audio.js';
 import voiceRoutes from './routes/voice.js';
 
 // ... middleware
@@ -79,8 +86,10 @@ app.set('trust proxy', 1); // Trust first key in x-forwarded-for header (Needed 
 
 app.use('/api/chat', sensitiveLimiter, chatRoutes); // Protect AI Cost
 app.use('/api/payment', sensitiveLimiter, paymentRoutes); // Protect Payment APIs
-app.use('/api/user', authLimiter, userRoutes); // Protect Auth/Profile
+app.use('/api/webhook', webhookRoutes); // Webhook routes usually don't need rate limiting
+app.use('/api/user', apiLimiter, userRoutes); // CHANGED: authLimiter (10/hr) -> apiLimiter (100/15min)
 app.use('/api/lessons', apiLimiter, lessonRoutes);
+app.use('/api/syllabus', requireAuth, syllabusRoutes);
 app.use('/api/alphabet', apiLimiter, alphabetRoutes);
 app.use('/api/audio', apiLimiter, audioRoutes);
 app.use('/api/vocabulary', apiLimiter, vocabularyRoutes);

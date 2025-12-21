@@ -6,7 +6,11 @@ export interface ILesson extends Document {
     topic: string;
     type: 'lesson' | 'quiz' | 'exam';
     difficulty: string;
-    content: string; // Markdown content
+    content: string; // Markdown content (Legacy/Summary)
+    modules: {
+        type: 'concept' | 'vocabulary' | 'dialogue' | 'exercise';
+        data: any;
+    }[];
     vocabulary: IVocabulary[]; // Embedded for simplicity
     questions?: {
         question: string;
@@ -34,7 +38,16 @@ const LessonSchema: Schema = new Schema({
         enum: ['beginner', 'intermediate', 'advanced'],
         default: 'beginner'
     },
-    content: { type: String, required: true },
+    // structured modules
+    modules: [
+        {
+            type: { type: String, enum: ['concept', 'vocabulary', 'dialogue', 'exercise'] }, // Added 'vocabulary'
+            data: { type: Schema.Types.Mixed } // Flexible payload for each type
+        }
+    ],
+
+    // Fallbacks (Legacy support or flat access)
+    content: { type: String, default: '' },
     vocabulary: [
         {
             word: String,
@@ -43,6 +56,7 @@ const LessonSchema: Schema = new Schema({
             difficulty: String
         }
     ],
+    // Deprecated in favor of modules, but kept for exams
     questions: [
         {
             question: String,

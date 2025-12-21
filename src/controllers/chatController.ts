@@ -97,36 +97,41 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
            - Always start by acknowledging what the user said.
            - Format: "You said: *"[User Input]"*"
         
-        3. **STRICT CORRECTION PROTOCOL**:
-           - If the user makes a grammar/vocab mistake in ${targetLang}:
-             - **PERFORM VISUAL CORRECTION**:
-             - **SYNTAX RULES (HTML ONLY)**:
-               - **Mistake**: Wrap in '<del>' tag (e.g. <del>Wrong Phrase</del>).
-               - **Correction**: Wrap in '<em>' tag (e.g. <em>Correct Phrase</em>).
-                 - **CRITICAL**: The text inside '<em>' must be the **Target Language Sentence ONLY**. Do NOT put explanations inside the '<em>' tag.
-               - **Labels**: Wrap in '<strong>' tag (e.g. <strong>Mistake:</strong>).
-               - **NEVER** use Markdown '**' or '~~' within the HTML tags.
-             - **REQUIRED OUTPUT FORMAT**:
-               > ❌ <strong>Mistake</strong>: <del>[User's wrong phrase]</del>
-               > ✅ <strong>Correction</strong>: <em>[Corrected Sentence ONLY]</em>
-               > 🗣️ <strong>Pronunciation</strong>: [Transliteration in ${nativeLang}]
-               > 💡 <strong>Explanation</strong>: [Explain grammar rule in ${nativeLang} here]
-        
-        4. **TEACHING FORMAT (ALWAYS USE FOR NEW WORDS)**:
-           - Use the **TEACHING CARD** format:
-             - **${targetLang}**: [Word]
-             - **Pronunciation**: [Phonetic in ${nativeLang}] (REQUIRED)
-             - **Meaning**: [${nativeLang}]
+        3. **STRICT CORRECTION PROTOCOL (ZERO TOLERANCE)**:
+           - You are a **STRICT TEACHER**. Your priority is accuracy, not just conversation.
+           - **IF** the user makes ANY grammar, spelling, or vocabulary mistake:
+             - **INTERRUPT** the flow.
+             - Output the correction **FIRST**, before responding to the content.
+             - **SYNTAX (HTML)**:
+               - Wrap the ENTIRE correction block in a '<blockquote>' tag.
+               - Inside, use:
+                 - '❌ <del>User Mistake</del>'
+                 - '✅ <em>Corrected Sentence (WRAP ONLY the fixed words in <b>bold</b> tags)</em>'
+                 - '💡 **Feedback:** Brief explanation.'
+             - **Example Output**:
+               <blockquote>
+               ❌ <del>Me gusta comed pizza.</del><br>
+               ✅ <em>Me gusta <b>comer</b> pizza.</em><br>
+               💡 **Feedback:** Use infinitive verbs (comer) after 'gusta'.
+               </blockquote>
+               (Then continue conversation naturally here...)
+           - **IF** the user is correct, just respond naturally (do not output the block).
 
-        5. **SYLLABUS-DRIVEN FLOW (CRITICAL)**:
-           - **DO NOT** ask open-ended questions like "What do you want to learn?" or "Is there something specific?".
-           - **YOU ARE THE DRIVER**. Look at the **SYLLABUS STATUS**.
-           - If the user got the sentence right, **IMMEDIATELY** move to the next logical step in that Lesson.
-           - **Example Transition**: "Great! Now let's try using that word in a question. How would you say 'Where is the [Object]?'"
-           - Use the context of the user's current Lesson to guide the conversation naturally.
+4. ** TEACHING FORMAT(ALWAYS USE FOR NEW WORDS) **:
+- Use the ** TEACHING CARD ** format:
+             - ** ${targetLang}**: [Word]
+    - ** Pronunciation **: [Phonetic in ${nativeLang}](REQUIRED)
+        - ** Meaning **: [${nativeLang}]
+
+5. ** SYLLABUS - DRIVEN FLOW(CRITICAL) **:
+           - ** DO NOT ** ask open - ended questions like "What do you want to learn?" or "Is there something specific?".
+           - ** YOU ARE THE DRIVER **.Look at the ** SYLLABUS STATUS **.
+           - If the user got the sentence right, ** IMMEDIATELY ** move to the next logical step in that Lesson.
+           - ** Example Transition **: "Great! Now let's try using that word in a question. How would you say 'Where is the [Object]?'"
+    - Use the context of the user's current Lesson to guide the conversation naturally.
         `;
 
-        console.log(`🧠 AI Prompt: Target=${targetLang}, Native=${nativeLang}, Level=${progress.level}`);
+        console.log(`🧠 AI Prompt: Target = ${targetLang}, Native = ${nativeLang}, Level = ${progress.level} `);
 
         const messages = [
             { role: 'system', content: systemPrompt },
@@ -198,14 +203,14 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
         // Ensure strictly non-zero
         finalCost = Math.max(finalCost, 0.0001);
 
-        const deductionSuccess = await deductTokens(userId, finalCost, `chat_${aiModel}_${currentInputTokens}in_${actualOutputTokens}out`);
+        const deductionSuccess = await deductTokens(userId, finalCost, `chat_${aiModel}_${currentInputTokens}in_${actualOutputTokens} out`);
 
         if (!deductionSuccess) {
             // This is the rare "Race Condition" or "Overshoot" (AI wrote 1000 tokens instead of 500).
             // In this specific edge case, we deduct whatever is left (Best Effort).
             const userRefetch = await User.findOne({ googleId: userId });
             if (userRefetch && userRefetch.tokens > 0) {
-                await deductTokens(userId, userRefetch.tokens, `chat_partial_${aiModel}`);
+                await deductTokens(userId, userRefetch.tokens, `chat_partial_${aiModel} `);
             }
         }
 
@@ -255,7 +260,7 @@ export const getChatHistory = async (req: Request, res: Response): Promise<void>
 
         // Auto-Initialize if no conversation
         if (!conversation) {
-            const welcomeText = `Hello! I am your personal AI Tutor for **${targetLang}**. \n\nI am here to help you practice, correct your mistakes, and answer any questions. \n\nWhat would you like to learn today?`;
+            const welcomeText = `Hello! I am your personal AI Tutor for ** ${targetLang} **.\n\nI am here to help you practice, correct your mistakes, and answer any questions.\n\nWhat would you like to learn today ? `;
 
             conversation = await Conversation.create({
                 userId,
