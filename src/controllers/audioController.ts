@@ -103,6 +103,7 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
             // Custom Voices
             HINDI: "FmBhnvP58BK0vz65OOj7",    // Viraj
             BENGALI: "WiaIVvI1gDL4vT4y7qUU",  // Suman
+            URDU: "9cI5mhBtM4WtQ9Fo6jWQ",    // SARA
             TAMIL: "xPVEa1fRos3Rlvw7i1XC",    // Ashwin
             JAPANESE: "GKDaBI8TKSBJVhsCLD6n", // Aiko
             CHINESE: "gU2KtIu9OZWy3KqiqNj6",  // Lee Ting Ting
@@ -156,7 +157,7 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
 
             // Group mappings
             case 'Urdu': // Urdu -> Hindi/Indian style (Viraj might work well for Urdu too, but let's stick to Authoritative or Indian fallback)
-                voiceId = ELEVENLABS_VOICES.INDIAN;
+                voiceId = ELEVENLABS_VOICES.URDU;
                 break;
             case 'Telugu':
             case 'Kannada':

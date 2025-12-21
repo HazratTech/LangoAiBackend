@@ -195,4 +195,65 @@ export const getAlphabetList = async (req: Request, res: Response): Promise<void
         console.error('Alphabet List AI Error:', error);
         res.status(500).json({ error: 'Failed to fetch alphabet list' });
     }
+}
+
+export const completeCharacter = async (req: Request, res: Response): Promise<void> => {
+    try {
+        const { char, language } = req.body;
+        // @ts-ignore
+        const userId = req.auth.userId;
+
+        if (!char || !language) {
+            res.status(400).json({ error: 'Missing required fields' });
+            return;
+        }
+
+        // Use findOneAndUpdate for atomic update
+        // 1. Ensure languageProgress exists for this language
+        // 2. Add char to masteredCharacters if not present (addToSet)
+        // 3. Increment XP slightly (e.g. 5 XP per char mastery)
+
+        // Note: Map keys in Mongoose are string literals, so we access via dot notation for updates if keys are standard,
+        // BUT for dynamic Map keys like "Spanish", "French", we need constructed paths.
+        // Mongoose Maps are tricky with dot notation. Using $set on the path `languageProgress.Spanish.masteredCharacters` works.
+
+        const user = await import('../models/User.js').then(m => m.default.findOne({ googleId: userId }));
+        if (!user) {
+            res.status(404).json({ error: 'User not found' });
+            return;
+        }
+
+        // Initialize progress for this language if missing
+        if (!user.languageProgress.get(language)) {
+            user.languageProgress.set(language, {
+                xp: 0, level: 1, streak: 0, currentUnit: 0, currentLesson: 0, masteredCharacters: []
+            } as any);
+        }
+
+        const progress = user.languageProgress.get(language) as any;
+
+        // Init array if undefined (backward compatibility)
+        if (!progress.masteredCharacters) progress.masteredCharacters = [];
+
+        // Add if new
+        if (!progress.masteredCharacters.includes(char)) {
+            progress.masteredCharacters.push(char);
+            progress.xp += 5; // Bonus XP
+
+            // Recalculate global XP
+            user.lessonsCompleted += 1; // Count as a micro-lesson? Maybe not. Let's just track XP.
+
+            // Mark modified because we mutated the Map value directly
+            user.markModified('languageProgress');
+            await user.save();
+
+            res.json({ success: true, xp: 5, status: 'mastered' });
+        } else {
+            res.json({ success: true, xp: 0, status: 'already_mastered' });
+        }
+
+    } catch (error) {
+        console.error('Complete Character Error:', error);
+        res.status(500).json({ error: 'Failed to save progress' });
+    }
 };

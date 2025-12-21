@@ -131,7 +131,8 @@ const UserSchema = new Schema<IUser>(
                 streak: { type: Number, default: 0 },
                 lastStudyDate: { type: Date }, // Track per-language streak
                 currentUnit: { type: Number, default: 0 },
-                currentLesson: { type: Number, default: 0 }
+                currentLesson: { type: Number, default: 0 },
+                masteredCharacters: { type: [String], default: [] }
             }),
             default: {}
         }
