@@ -42,7 +42,7 @@ services:
       # IMPORTANT: This must match your Cloudflare Tunnel public hostname
       - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-https://api.langos.top}
     ports:
-      - "3000:3000"
+      - "3000:5052"
     deploy:
       resources:
         limits:
