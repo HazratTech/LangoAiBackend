@@ -1,0 +1,57 @@
+version: '3.8'
+
+services:
+  # --- SERVER (Node.js API) ---
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: langos_server
+    restart: always
+    environment:
+      - NODE_ENV=production
+      - PORT=5001
+      - DB_NAME=langos_prod
+      # These will be populated from the .env file on the server
+      - MONGO_URI=${MONGO_URI}
+      - JWT_SECRET=${JWT_SECRET}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    ports:
+      - "5001:5001"
+    deploy:
+      resources:
+        limits:
+          memory: 512M  # Hard limit to prevent server eating all RAM
+    networks:
+      - langos_net
+
+  # --- CLIENT (Next.js) ---
+  client:
+    build:
+      context: ../client
+      dockerfile: Dockerfile
+      args:
+        # Build-time secrets from root .env
+        NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
+        NEXT_PUBLIC_API_KEY: ${NEXT_PUBLIC_API_KEY}
+        NEXT_PUBLIC_POSTHOG_KEY: ${NEXT_PUBLIC_POSTHOG_KEY}
+        NEXT_PUBLIC_SENTRY_DSN: ${NEXT_PUBLIC_SENTRY_DSN}
+    container_name: langos_client
+    restart: always
+    environment:
+      # IMPORTANT: This must match your Cloudflare Tunnel public hostname
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-https://api.langos.top}
+    ports:
+      - "3000:3000"
+    deploy:
+      resources:
+        limits:
+          memory: 1G    # Next.js needs more RAM
+    depends_on:
+      - server
+    networks:
+      - langos_net
+
+networks:
+  langos_net:
+    driver: bridge
