@@ -27,9 +27,9 @@ export const PRICING_TIERS = {
                 id: 'standard',
                 name: 'Standard Plan',
                 amount: 14900,
-                tokens: 300,
+                tokens: 350,
                 tier: 'Tier1',
-                description: '300 AI Interactions',
+                description: '350 AI Interactions',
                 razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_STANDARD
             },
             {
@@ -51,9 +51,9 @@ export const PRICING_TIERS = {
                 id: 'standard',
                 name: 'Global Standard',
                 amount: 59900,
-                tokens: 300,
+                tokens: 350,
                 tier: 'Tier1',
-                description: '300 AI Interactions',
+                description: '350 AI Interactions',
                 razorpayPlanId: process.env.RAZORPAY_PLAN_GLOBAL_STANDARD
             },
             {

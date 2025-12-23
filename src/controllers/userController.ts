@@ -6,6 +6,7 @@ import { getOrSyncUser } from '../utils/userSync.js';
 import { addTokens } from '../services/tokenService.js';
 import { cancelRazorpaySubscription } from '../services/paymentService.js';
 import crypto from 'crypto';
+import { PRICING_RATES } from '../config/constants.js';
 
 // Helper to sum XP across all languages
 const calculateTotalXP = (user: any): number => {
@@ -56,7 +57,12 @@ export const getUserStats = async (req: Request, res: Response): Promise<void> =
             await user.save();
         }
 
+        // @ts-ignore
+        const userTier = (user.tier as 'Tier1' | 'Tier2') || 'Free';
+        const currentModel = PRICING_RATES[userTier]?.model || 'gpt-4o-mini';
+
         res.status(200).json({
+            currentModel: currentModel, // NEW: For Dashboard
             xp: calculateTotalXP(user), // Use canonical calculation
             currentStreak: user.currentStreak,
             lessonsCompleted: user.lessonsCompleted,

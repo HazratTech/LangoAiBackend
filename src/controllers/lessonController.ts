@@ -4,6 +4,7 @@ import Lesson from '../models/Lesson.js';
 import User from '../models/User.js';
 import Vocabulary from '../models/Vocabulary.js';
 import WordProgress from '../models/WordProgress.js';
+import { PRICING_RATES } from '../config/constants.js';
 
 import { getNextLesson } from '../data/syllabus.js';
 
@@ -175,15 +176,12 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
             `;
         }
 
-        // Free: gpt-3.5-turbo-0125
-        // Standard (Tier1): gpt-4-turbo (Supports JSON, faster/better than legacy gpt-4)
-        // Pro Power (Tier2/3): gpt-4o
-        let aiModel = 'gpt-3.5-turbo-0125';
-        if (user?.tier === 'Tier1') {
-            aiModel = 'gpt-4-turbo';
-        } else if (user?.tier === 'Tier2' || user?.tier === 'Tier3') {
-            aiModel = 'gpt-4o';
-        }
+        // Free: gpt-4o-mini
+        // Standard (Tier1): gpt-4.1
+        // Pro Power (Tier2): gpt-4o
+        // @ts-ignore
+        const userTier = (user?.tier as 'Tier1' | 'Tier2') || 'Free';
+        const { model: aiModel } = PRICING_RATES[userTier] || PRICING_RATES['Free'];
 
         const requestOptions: any = {
             model: aiModel,

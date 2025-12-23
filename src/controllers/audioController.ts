@@ -39,12 +39,18 @@ function sanitizeForTTS(text: string, language: string): string {
         // Prevents "Lir" issue or reading English definitions
         const stripped = cleaned.replace(/[a-zA-Z]/g, '').trim();
 
-        // FAILSAFE: If stripping Latin chars results in empty string (e.g. input was "Namaste" or Pinyin),
-        // we MUST revert to the original text. Better to read Romanized text than nothing.
-        if (stripped.length > 0) {
+        // FAILSAFE: If stripping characters results in ONLY punctuation/spaces (e.g. input was "Salaam!" -> "!"),
+        // we MUST revert to the original text. Better to read standard Romanized text than nothing/symbols.
+        // Check if it's just symbols.
+        // [a-zA-Z] are gone. If we have nothing but symbols, revert.
+        // Let's rely on length check of "stripped" excluding symbols.
+        const lettersOnly = stripped.replace(/[^\p{L}\p{N}]/gu, '');
+
+        if (lettersOnly.length > 0) {
             cleaned = stripped;
         } else {
-            console.log(`⚠️ Sanitization would empty the string. Reverting to: "${cleaned}"`);
+            console.log(`⚠️ Sanitization removed all content (Romanized Input detected). Reverting to: "${cleaned}"`);
+            // Keep original mixed/romanized text
         }
     }
 

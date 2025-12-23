@@ -1,0 +1,24 @@
+export const PRICING_RATES = {
+    Free: {
+        model: 'gpt-4o-mini',
+        inputRate: 0.15,
+        outputRate: 0.60
+    },
+    Tier1: {
+        model: 'gpt-4o',
+        inputRate: 0.40,
+        outputRate: 1.20
+    },
+    Tier2: {
+        model: 'gpt-4o',
+        inputRate: 0.35,
+        outputRate: 1.00
+    }
+};
+
+
+export const CHAT_HISTORY_LIMITS = {
+    'Free': 4,
+    'Tier1': 8,
+    'Tier2': 16
+};

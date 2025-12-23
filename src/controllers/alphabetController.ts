@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 import openai from '../config/openai.js';
 import { AlphabetList } from '../models/AlphabetList.js';
 import { AlphabetDetail } from '../models/AlphabetDetail.js';
+import User from '../models/User.js';
+import { PRICING_RATES } from '../config/constants.js';
 
 export const getCharacterDetails = async (req: Request, res: Response): Promise<void> => {
     const { char, targetLanguage, nativeLanguage } = req.body;
@@ -37,8 +39,15 @@ export const getCharacterDetails = async (req: Request, res: Response): Promise<
             "romanization": "Standard latin romanization of the character"
         }`;
 
+        // @ts-ignore
+        const userId = req.auth?.userId;
+        const user = await User.findOne({ googleId: userId });
+        // @ts-ignore
+        const userTier = (user?.tier as 'Tier1' | 'Tier2') || 'Free';
+        const { model: aiModel } = PRICING_RATES[userTier] || PRICING_RATES['Free'];
+
         const completion = await openai.chat.completions.create({
-            model: "gpt-4o",
+            model: aiModel,
             messages: [
                 { role: "system", content: systemPrompt },
                 { role: "user", content: `Explain character: ${char}` }
@@ -160,8 +169,15 @@ export const getAlphabetList = async (req: Request, res: Response): Promise<void
         Example Output: [{ "char": "ا", "type": "consonant", "sound": "Alif" }]
         `;
 
+        // @ts-ignore
+        const userId = req.auth?.userId;
+        const user = await User.findOne({ googleId: userId });
+        // @ts-ignore
+        const userTier = (user?.tier as 'Tier1' | 'Tier2') || 'Free';
+        const { model: aiModel } = PRICING_RATES[userTier] || PRICING_RATES['Free'];
+
         const completion = await openai.chat.completions.create({
-            model: "gpt-4o",
+            model: aiModel,
             messages: [
                 { role: "system", content: "You are a helpful API that returns strictly valid JSON arrays." },
                 { role: "user", content: prompt }
