@@ -1,6 +1,6 @@
 export const PRICING_RATES = {
     Free: {
-        model: 'gpt-4o-mini',
+        model: 'gpt-4o',
         inputRate: 0.15,
         outputRate: 0.60
     },

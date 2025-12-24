@@ -4,9 +4,11 @@ import Lesson from '../models/Lesson.js';
 import User from '../models/User.js';
 import Vocabulary from '../models/Vocabulary.js';
 import WordProgress from '../models/WordProgress.js';
+import { deductTokens } from '../services/tokenService.js';
 import { PRICING_RATES } from '../config/constants.js';
 
 import { getNextLesson } from '../data/syllabus.js';
+import { getLanguageConfig } from '../config/languages.js';
 
 export const generateLesson = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -73,112 +75,338 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
         let prompt = "";
 
         if (isExam) {
-            // === UNIT EXAM PROMPT ===
+            // === UNIT EXAM PROMPT (SENIOR EXAMINER) ===
             prompt = `
-             You are a strict but fair language examiner for ${targetLang}.
-             User: "${userName}" (Native: ${nativeLang}).
-             
-             GOAL: Create a **Unit Review Quiz** to test the user's mastery of: "${syllabusInfo?.unitTitle}".
-             Context: ${syllabusInfo?.context}
-             
-             INSTRUCTIONS:
-             1. Content should be a brief encouraging intro.
-             2. Generate 5 **Multiple Choice Questions** testing vocabulary/grammar from this unit.
-             3. **CRITICAL**: Return the questions in a structured format for the UI.
-             
-             Return ONLY valid JSON:
+             You are a strict but fair professional language examiner.
+
+             ========================
+             ABSOLUTE LANGUAGE RULE
+             ========================
+             There are ONLY TWO LANGUAGES allowed:
+             - TARGET LANGUAGE: ${targetLang}
+             - NATIVE LANGUAGE: ${nativeLang}
+
+             RULES:
+             - ALL questions, options, sentences, and answers MUST be in ${targetLang}.
+             - ALL explanations, instructions, and feedback MUST be in ${nativeLang}.
+             - NEVER introduce any third language.
+             - NEVER default to English unless ${nativeLang} is English.
+
+             ========================
+             EXAM CONTEXT
+             ========================
+             Unit Title: "${syllabusInfo?.unitTitle}"
+             Covered Topics: ${syllabusInfo?.context}
+             User: "${userName}"
+
+             ========================
+             EXAM OBJECTIVE
+             ========================
+             Create a COMPREHENSIVE UNIT EXAM that:
+             - Tests real understanding, not memorization
+             - Gradually increases difficulty
+             - Reinforces correct language usage
+
+             ========================
+             SCRIPT & PRONUNCIATION RULES
+             ========================
+             - Always use the native script of ${targetLang}.
+             - NEVER use transliteration inside target-language fields.
+             - If ${targetLang} is Latin (English/Spanish): Pronunciation is EMPTY ("").
+             - If ${targetLang} is Non-Latin (Japanese/Arabic): Provide Romanization in pronunciation field.
+
+             ========================
+             QUESTION DESIGN RULES (CRITICAL)
+             ========================
+             - Use AT LEAST **5 DIFFERENT question types** using the supported keys below.
+             - The correct answer position MUST be RANDOM.
+             - Options must be in ${targetLang}.
+
+             ========================
+             RETURN FORMAT (STRICT JSON)
+             ========================
+             Return ONLY valid JSON in this structure:
+
              {
                "title": "Unit Exam: ${syllabusInfo?.unitTitle}",
-               "content": "Ready to test your skills? Answer the following questions to proceed to the next Unit!",
-               "vocabulary": [],
-               "questions": [
+               "content": "Time to test your skills! Answer carefully.",
+               "modules": [
+                 {
+                   "type": "recognition_exercise",
+                   "data": {
+                     "question": "Question in ${nativeLang} asking strictly for translation (e.g. 'What is X in ${targetLang}?')",
+                     "options": ["TARGET_OPTION_1", "TARGET_OPTION_2", "TARGET_OPTION_3"],
+                     "correctAnswer": "Exact option text",
+                     "explanation": "Explain in ${nativeLang}"
+                   }
+                 },
+                 {
+                   "type": "fill_in_blank",
+                   "data": {
+                     "question": "TARGET_LANGUAGE_SENTENCE with one word missing.",
+                     "options": ["Word1", "Word2", "Word3"],
+                     "correctAnswer": "Word1",
+                     "explanation": "Explanation in ${nativeLang}"
+                   }
+                 },
+                 {
+                   "type": "error_detection",
+                   "data": {
+                     "question": "Select the grammatically correct sentence.",
+                     "options": ["Correct Sentence", "Wrong Grammar 1", "Wrong Grammar 2"],
+                     "correctAnswer": "Correct Sentence",
+                     "explanation": "Why it is correct in ${nativeLang}"
+                   }
+                 },
                   {
-                    "question": "What is the ${targetLang} word for 'Apple'?",
-                    "options": ["Manzana", "Banana", "Gato", "Perro"],
-                    "correctAnswer": "Manzana",
-                    "explanation": "Manzana means Apple."
+                    "type": "sentence_builder",
+                    "data": {
+                      "goal": "Build a complete and correct sentence",
+                      "question": "Instruction in ${nativeLang} asking to translate a full sentence into ${targetLang}.",
+                      "requirements": [
+                        "Sentence MUST include a subject",
+                        "Sentence MUST include a verb",
+                        "Sentence MUST be grammatically complete"
+                      ],
+                      "options": [
+                        "SUBJECT_PRONOUN",
+                        "VERB",
+                        "OBJECT_OR_COMPLEMENT",
+                        "MODIFIER",
+                        "FUNCTION_WORD"
+                      ],
+                      "correctAnswer": "FULL_GRAMMATICALLY_COMPLETE_SENTENCE_IN_${targetLang}",
+                      "explanation": "Brief tip in ${nativeLang}"
+                    }
                   },
-                  ... (5 questions total)
+                 {
+                   "type": "mini_comprehension",
+                   "data": {
+                     "text": { "sentence": "TARGET_SENTENCE", "translation": "MEANING", "pronunciation": "" },
+                     "question": "Context question in ${nativeLang}?",
+                     "options": ["TARGET_ANSWER_1", "TARGET_ANSWER_2", "TARGET_ANSWER_3"],
+                     "correctAnswer": "TARGET_ANSWER_1",
+                     "explanation": "Reasoning in ${nativeLang}"
+                   }
+                 }
                ]
              }
+
+             ========================
+             SAFETY INSTRUCTIONS (CRITICAL)
+             ========================
+             1. PREVENT CRASH: 'options' array MUST contain ONLY ${targetLang} words/sentences.
+             2. VIOLATION = SYSTEM CRASH.
+             3. Do NOT include IPA in Latin languages.
              `;
         } else {
             // ... (Standard logic remains same, just ensure previous prompt block is preserved)
             // I will paste the Standard Prompt back here to be safe and complete the block.
-            // === PEDAGOGY 3.0: DEEP IMMERSION PROMPT ===
+            // === PEDAGOGY 4.0: SENIOR LINGUIST PROMPT ===
             prompt = `
-            You are an expert language doctor for **${targetLang}**. User: "${userName}" (Native: ${nativeLang}).
-            ${contextInstruction}
-            
-            **OBJECTIVE**: exact, high-quality teaching of "${lessonTitle}". 
-            Focus on Practical Usage + Grammar intuition.
+            You are a senior linguist, curriculum designer, and language assessment expert.
 
-            **MODULES STRUCTURE (Exact JSON)**:
-            1. **CONCEPT**: Deep dive into the *why*.
-            2. **VOCABULARY**: 6-8 power words.
-            3. **DIALOGUE**: A realistic conversation.
-            4. **EXERCISES**: 3-4 distinct challenges.
+            ========================
+            ABSOLUTE LANGUAGE RULE
+            ========================
+            There are ONLY TWO LANGUAGES allowed:
 
-            **CRITICAL RULES**:
-            - **Validation**: For 'exercise', 'correctAnswer' MUST BE AN EXACT COPY of one of the 'options'. No extra spaces.
-            - **RTL Support**: If ${targetLang} is RTL (Urdu/Arabic/Farsi/Hebrew), ensure 'options' and 'correctAnswer' are plain text without direction markers if possible, or strictly consistent.
-            - **Pronunciation**: MANDATORY for ALL non-English text.
+            - TARGET LANGUAGE: ${targetLang}
+            - NATIVE LANGUAGE: ${nativeLang}
 
-            **Return ONLY this JSON**:
+            RULES:
+            - ALL words, sentences, dialogue, options, and answers → ${targetLang}
+            - ALL explanations, instructions, hints, meanings → ${nativeLang}
+            - NEVER introduce a third language
+            - NEVER default to English unless ${nativeLang} is English
+
+            ========================
+            LESSON CONTEXT
+            ========================
+            Lesson Title: "${lessonTitle}"
+            Topic: "${selectedTopic}"
+            Context: ${contextInstruction}
+
+            ========================
+            LESSON GOAL
+            ========================
+            Create a HIGH-VALUE, INDUSTRY-LEVEL lesson that:
+            - feels complete and serious
+            - introduces meaningful vocabulary
+            - avoids repetition
+            - increases learner confidence
+            - progresses from understanding → mastery
+
+            Do NOT rush.
+            Do NOT oversimplify.
+            Do NOT reuse sentence templates.
+
+            ========================
+            SCRIPT & PRONUNCIATION RULES
+            ========================
+            - Always use the native script of ${targetLang}
+            - NEVER transliterate inside target-language fields
+            - **Pronunciation Field Rules**:
+              - If ${targetLang} uses a Non-Latin script (Japanese, Arabic, etc.): Provide **Romanization** (e.g. Romaji/Pinyin).
+              - If ${targetLang} uses a Latin script (English, Spanish, French): **LEAVE EMPTY** (""). Do NOT use IPA.
+
+            ========================
+            REQUIRED MODULES (STRICT ORDER)
+            ========================
+
+            Return ONLY valid JSON in this structure:
+
             {
               "title": "${lessonTitle}",
               "modules": [
+
                 {
                   "type": "concept",
                   "data": {
                     "title": "Core Concept",
-                    "explanation": "Clear, engaging explanation in ${nativeLang}.",
-                    "keyPoints": ["Rule 1", "Rule 2", "Cultural Note"]
-                  }
-                },
-                {
-                  "type": "vocabulary",
-                  "data": {
-                     "items": [
-                        { "word": "${targetLang}", "translation": "${nativeLang}", "pronunciation": "...", "example": "Context sentence." }
-                     ]
-                  }
-                },
-                {
-                  "type": "dialogue",
-                  "data": {
-                    "lines": [
-                      { "speaker": "A", "text": "...", "translation": "...", "pronunciation": "..." },
-                      { "speaker": "B", "text": "...", "translation": "...", "pronunciation": "..." }
+                    "explanation": "Explain the idea clearly in ${nativeLang}. Focus on when it is used, why it matters, and how it differs from similar ideas.",
+                    "keyPoints": [
+                      "Primary usage rule",
+                      "Common learner mistake",
+                      "Practical usage note"
                     ]
                   }
                 },
+
                 {
-                    "type": "exercise",
-                    "data": {
-                        "question": "Translate: 'I eat bread'",
-                        "type": "sentence_builder",
-                        "options": ["Yo", "como", "pan", "agua"], 
-                        "correctAnswer": "Yo como pan" 
-                    }
+                  "type": "vocabulary",
+                  "data": {
+                    "items": [
+                      {
+                        "word": "TARGET_LANGUAGE_WORD",
+                        "translation": "Meaning in ${nativeLang}",
+                        "pronunciation": "Pronunciation",
+                        "example": "Natural sentence in ${targetLang}"
+                      },
+                      { "word": "...", "translation": "..." } 
+                      // GENERATE EXACTLY 12 to 16 ITEMS
+                    ]
+                  },
+                  "rules": {
+                    "minItems": 12,
+                    "maxItems": 16,
+                    "diversity": "Include nouns, verbs, adjectives, connectors, and functional words related to the topic"
+                  }
                 },
+
                 {
-                    "type": "exercise",
-                    "data": {
-                        "question": "Fill the blank: '___ are you?'",
-                        "type": "fill_in_blank",
-                        "options": ["How", "Who", "When"],
-                        "correctAnswer": "How"
+                  "type": "recognition_exercise",
+                  "data": {
+                    "goal": "Recognize correct meaning",
+                    "question": "Question in should be only in ${nativeLang} asking for the ${targetLang} translation of a word in ${nativeLang}.",
+                    "options": ["TARGET_OPTION_1", "TARGET_OPTION_2", "TARGET_OPTION_3"],
+                    "correctAnswer": "Exact option"
+                  }
+                },
+
+                {
+                  "type": "structure_focus",
+                  "data": {
+                    "explanation": "Brief explanation in ${nativeLang} about sentence structure or word order used in this lesson.",
+                    "example": {
+                      "sentence": "TARGET_LANGUAGE_SENTENCE",
+                      "pronunciation": "", // LEAVE EMPTY if Latin
+                      "translation": "Meaning in ${nativeLang}"
                     }
+                  }
+                },
+
+                {
+                  "type": "sentence_builder",
+                  "data": {
+                    "goal": "Build a complete and correct sentence",
+                    "question": "Translate this sentence into ${targetLang}: [Sentence written in ${nativeLang}]",
+                    "requirements": [
+                      "Sentence MUST include a subject",
+                      "Sentence MUST include a verb",
+                      "Sentence MUST be grammatically complete"
+                    ],
+                    "options": [
+                      "SUBJECT_PRONOUN",
+                      "VERB",
+                      "OBJECT_OR_COMPLEMENT",
+                      "MODIFIER",
+                      "FUNCTION_WORD"
+                    ],
+                    "correctAnswer": "Complete grammatically correct sentence in ${targetLang}"
+                  }
+                },
+
+                {
+                  "type": "error_detection",
+                  "data": {
+                    "goal": "Detect and understand mistakes",
+                    "question": "The following sentence is incorrect. Choose the correct version.",
+                    "options": [
+                      "INCORRECT_TARGET_LANGUAGE_SENTENCE",
+                      "CORRECT_TARGET_LANGUAGE_SENTENCE",
+                      "ANOTHER_DISTRACTOR"
+                    ],
+                    "correctAnswer": "CORRECT_TARGET_LANGUAGE_SENTENCE"
+                  }
+                },
+
+                {
+                  "type": "fill_in_blank",
+                  "data": {
+                    "goal": "Apply correct word in context",
+                    "question": "TARGET_LANGUAGE_SENTENCE with one word missing. Provide a hint in ${nativeLang}.",
+                    "options": ["OPTION_1", "OPTION_2", "OPTION_3"],
+                    "correctAnswer": "Exact option"
+                  }
+                },
+
+                {
+                  "type": "mini_comprehension",
+                  "data": {
+                    "goal": "Understand meaning in context",
+                    "text": {
+                      "sentence": "TARGET_LANGUAGE_SENTENCE",
+                      "pronunciation": "", // LEAVE EMPTY if Latin
+                      "translation": "Meaning in ${nativeLang}"
+                    },
+                    "question": "Question in ${nativeLang} about the text? (Answer must be in ${targetLang})",
+                    "options": [
+                      "TARGET_LANGUAGE_ANSWER_1", 
+                      "TARGET_LANGUAGE_ANSWER_2", 
+                      "TARGET_LANGUAGE_ANSWER_3"
+                    ],
+                    "correctAnswer": "Exact option"
+                  }
                 }
+
               ]
             }
+
+            ========================
+            QUALITY CONTROL (MANDATORY)
+            ========================
+            Before responding:
+            - Ensure ZERO repetition of sentence structures
+            - Ensure vocabulary is topic-specific
+            - Ensure increasing difficulty across exercises
+            - Ensure lesson feels complete and premium
+
+            ========================
+            SAFETY INSTRUCTIONS (CRITICAL)
+            ========================
+            1. PREVENT CRASH: 'options' array MUST contain ONLY ${targetLang} words/sentences.
+            2. VIOLATION = SYSTEM CRASH.
+            3. If question is in ${nativeLang}, the options MUST STILL BE IN ${targetLang}.
+            4. NEVER translate options into ${nativeLang}.
+
+            Return ONLY valid JSON.
             `;
+            // Preserve the original prompt variable assignment structure
+
         }
 
-        // Free: gpt-4o-mini
-        // Standard (Tier1): gpt-4.1
-        // Pro Power (Tier2): gpt-4o
+        // gpt-4o
         // @ts-ignore
         const userTier = (user?.tier as 'Tier1' | 'Tier2') || 'Free';
         const { model: aiModel } = PRICING_RATES[userTier] || PRICING_RATES['Free'];
@@ -206,6 +434,85 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
         // Sanitize if grok wraps in markdown
         const jsonString = aiResponse.replace(/```json/g, '').replace(/```/g, '').trim();
         const lessonData = JSON.parse(jsonString);
+
+        // === DATA NORMALIZATION & FIXES ===
+        const langConfig = getLanguageConfig(targetLang);
+
+        if (lessonData.modules) {
+            lessonData.modules = lessonData.modules.map((m: any) => {
+                if (m.type === 'vocabulary' && m.data) {
+                    // 1. Standardize Keys
+                    const items = m.data.items || m.data.words || m.data.vocabulary || m.data.list;
+                    if (items && Array.isArray(items)) {
+                        m.data.items = items;
+                    }
+
+                    // 2. Fix Swapped Word/Translation (Common AI Error for Non-Latin)
+                    // We want 'word' to be Target Language (e.g. Japanese)
+                    // We want 'translation' to be Native Language (e.g. English)
+                    if (m.data.items && langConfig.isNonLatin) {
+                        m.data.items = m.data.items.map((item: any) => {
+                            const isWordLatin = /^[a-zA-Z0-9\s.,'?!()[\]-]+$/.test(item.word);
+                            const isTransLatin = /^[a-zA-Z0-9\s.,'?!()[\]-]+$/.test(item.translation);
+
+                            // If Word is English (Latin) AND Translation is Target (Non-Latin) -> SWAP
+                            if (isWordLatin && !isTransLatin) {
+                                const temp = item.word;
+                                item.word = item.translation;
+                                item.translation = temp;
+                            }
+                            return item;
+                        });
+                    }
+                }
+
+                // 3. Strict Script Sanitizer (The "No Latin Distractors" Rule)
+                // Prevents AI from adding English distractors (e.g. "a", "the") in Bengali/Japanese lessons.
+                const interactiveTypes = ['exercise', 'recognition_exercise', 'sentence_builder', 'fill_in_blank', 'error_detection', 'mini_comprehension'];
+
+                if (interactiveTypes.includes(m.type) && m.data?.options && Array.isArray(m.data.options) && langConfig.isNonLatin) {
+                    const params = m.data as any;
+                    // Filter options
+                    params.options = params.options.filter((opt: string) => {
+                        // PASS: Strictly punctuation or numbers
+                        if (/^[\d\s.,?!'"(){}[\]।]+$/.test(opt)) return true;
+
+                        // FAIL: Contains Latin letters (a-z) -- This is the key "Antigravity" filter
+                        if (/[a-zA-Z]/.test(opt)) return false;
+
+                        // OPTIONAL: Enforce Script Regex if available (Double Check)
+                        if (langConfig.scriptRegex) {
+                            // If it has NO target script characters (and isn't just punctuation), reject it?
+                            // Actually, let's stick to the Anti-Latin rule for now as it's safer against potential valid mixed content (like names).
+                        }
+
+                        return true;
+                    });
+                }
+
+                // 4. Reverse Script Sanitizer (The "No Native Distractors" Rule)
+                // Prevents AI from adding Bengali/Hindi distractors in English lessons.
+                if (interactiveTypes.includes(m.type) && m.data?.options && Array.isArray(m.data.options) && !langConfig.isNonLatin) {
+                    const params = m.data as any;
+                    params.options = params.options.filter((opt: string) => {
+                        // PASS: Latin letters, numbers, punctuation
+                        if (/^[\w\s.,?!'"(){}[\]-]+$/.test(opt)) return true;
+
+                        // FAIL: Contains Non-Latin native scripts (Bengali, Hindi, Arabic, etc.)
+                        // Heuristic: If it has chars outside basic ASCII/Latin-1 extended range, reject.
+                        // We check for characters above U+024F (Latin Extended-B ends there, usually safe)
+                        // But simplification: Just reject if it has NO Latin chars? No, could be "123".
+                        // Better: Reject if it HAS chars > U+024F (e.g. Bengali starts at U+0980)
+                        if (/[^\u0000-\u024F\u1E00-\u1EFF]/.test(opt)) return false;
+
+                        return true;
+                    });
+                }
+                return m;
+            });
+
+        }
+
 
         // === ADAPTER FOR LEGACY FRONTEND ===
         // We must generate the markdown 'content' and flat 'vocabulary' from the new modules
@@ -283,10 +590,16 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
             await Promise.all(vocabPromises);
         }
 
-        // Deduct cost
+        // Deduct cost and track usage via centralized service
         if (user) {
-            user.tokens = (user.tokens || 0) - LESSON_COST;
-            await user.save();
+            try {
+                // This handles: Balance check, Deduction, periodTokensUsed update, and Logging
+                await deductTokens(user.googleId as string, LESSON_COST, 'lesson_generation');
+            } catch (err) {
+                console.error("Failed to deduct tokens via service, user might have received free lesson:", err);
+                // Fallback or just log - usually balance check happens before generation starts 
+                // but strictly we should have checked balance at start of this controller.
+            }
         }
 
         res.status(201).json(newLesson);

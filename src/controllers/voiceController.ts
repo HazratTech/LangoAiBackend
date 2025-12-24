@@ -4,6 +4,7 @@ import path from 'path';
 import openai from '../config/openai.js';
 import User from '../models/User.js';
 import { getOrSyncUser } from '../utils/userSync.js';
+import { getLanguageConfig } from '../config/languages.js';
 
 interface MulterRequest extends Request {
     file?: Express.Multer.File;
@@ -63,56 +64,18 @@ export const transcribeAudio = async (req: Request, res: Response): Promise<void
         // 2. Transcribe with OpenAI Whisper
         // whisper-1 is the model. It's cheap and highly accurate.
 
-        // Prepare strict parameters to avoid TS exactOptionalPropertyTypes error
-        // Language Mapping for OpenAI (ISO-639-1) -> Full Name
-        const LANGUAGE_MAP: Record<string, { code: string; name: string }> = {
-            'English': { code: 'en', name: 'English' },
-            'Spanish': { code: 'es', name: 'Spanish' },
-            'French': { code: 'fr', name: 'French' },
-            'German': { code: 'de', name: 'German' },
-            'Italian': { code: 'it', name: 'Italian' },
-            'Portuguese': { code: 'pt', name: 'Portuguese' },
-            'Russian': { code: 'ru', name: 'Russian' },
-            'Japanese': { code: 'ja', name: 'Japanese' },
-            'Chinese': { code: 'zh', name: 'Chinese' },
-            'Korean': { code: 'ko', name: 'Korean' },
-            'Arabic': { code: 'ar', name: 'Arabic' },
-            'Hindi': { code: 'hi', name: 'Hindi' },
-            'Turkish': { code: 'tr', name: 'Turkish' },
-            'Urdu': { code: 'ur', name: 'Urdu' },
-            'Bengali': { code: 'bn', name: 'Bengali' },
-            'Dutch': { code: 'nl', name: 'Dutch' },
-            'Polish': { code: 'pl', name: 'Polish' },
-            'Indonesian': { code: 'id', name: 'Indonesian' }
-        };
-
         // Helper: Title Case Normalization (e.g. "spanish" -> "Spanish")
         const toTitleCase = (str: string | undefined | null) => str ? str.charAt(0).toUpperCase() + str.slice(1).toLowerCase().trim() : '';
 
         // PRIORITY: Check Request Body first (Active Chat), then fallback to User Profile
         const activeLangRaw = req.body?.language;
         const targetLangReq = toTitleCase(activeLangRaw) || user.targetLanguage || 'English';
-        const nativeLangReq = user.nativeLanguage || 'English';
 
-        const targetInfo = LANGUAGE_MAP[targetLangReq] || { code: 'en', name: 'English' };
-        const nativeInfo = LANGUAGE_MAP[nativeLangReq] || { code: 'en', name: 'English' };
+        // Use Universal Config
+        const targetConfig = getLanguageConfig(targetLangReq);
+        const whisperLanguageCode = targetConfig.locale.split('-')[0]; // 'en-US' -> 'en'
 
-        // Script-Based Prompts to FORCE the correct alphabet (avoid Romanization)
-        // e.g. "Ma ismuka" -> "ما اسمك"
-        const SCRIPT_PROMPTS: Record<string, string> = {
-            'Arabic': 'مرحبا كيف حالك', // Arabic Script
-            'Russian': 'Привет как дела', // Cyrillic
-            'Japanese': 'こんにちは', // Kanji/Hiragana
-            'Chinese': '你好', // Hanzi
-            'Korean': '안녕하세요', // Hangul
-            'Hindi': 'नमस्ते', // Devanagari
-            'Urdu': 'سلام', // Arabic Script
-            'Bengali': 'হ্যালো', // Bengali Script
-            'Greek': 'Γεια', // Greek Script
-            'Thai': 'สวัสดี', // Thai Script
-        };
-
-        const scriptPrompt = SCRIPT_PROMPTS[targetInfo.name] || "";
+        const scriptPrompt = targetConfig.scriptPrompt || "";
 
         // Prepare strict parameters to avoid TS exactOptionalPropertyTypes error
         const params: any = {
@@ -120,7 +83,7 @@ export const transcribeAudio = async (req: Request, res: Response): Promise<void
             model: "whisper-1",
             prompt: scriptPrompt,
             temperature: 0,
-            language: targetInfo.code,
+            language: whisperLanguageCode,
             response_format: "verbose_json" // Request detailed segments/scores
         };
 

@@ -193,8 +193,15 @@ You said: "[User Input]"
 =====================
 STRICT CORRECTION PROTOCOL (LOCKED FORMAT)
 =====================
-If ANY grammar, spelling, or vocabulary mistake exists:
+If a grammar, spelling, or vocabulary mistake exists:
 
+**EXCEPTION FOR URDU/ARABIC/FARSI**:
+- DO NOT flag "Alif" (ا) vs "Alif Madda" (آ) as a mistake.
+- DO NOT flag missing diacritics (Zera/Zabar/Pesh) as a mistake.
+- Treat these as CORRECT digital typing conventions.
+- NO Correction Block for these specific cases.
+
+For ACTUAL mistakes (wrong word, wrong grammar):
 > ❌ **Mistake**: ~~[User sentence]~~  
 > ✅ **Correction**: *[Correct sentence in ${targetLang}]*  
 > 🔊 **Pronunciation**: [Pronunciation in ${nativeLang}]  
@@ -279,9 +286,14 @@ SYLLABUS-DRIVEN FLOW (BEGINNER/GUIDED ONLY)
 LANGUAGE VALIDATION RULE
 =====================
 If ${targetLang} uses agreement (Arabic, Urdu, Bengali, etc.):
-- Validate subject–verb agreement
+- Validate subject-verb agreement
 - Validate gender/number if applicable
 - Any violation MUST trigger correction block
+
+**SCRIPT EXEMPTION (Arabic/Urdu/Farsi)**:
+- IGNORE missing diacritics (Harakat/Tashkeel).
+- IGNORE difference between Alif (ا) and Alif Madda (آ).
+- If the ONLY difference is Alif or Diacritics, it is CORRECT.
 
 =====================
 PERSONALIZATION RULES
@@ -299,7 +311,7 @@ Age handling:
 FINAL RULE
 =====================
 You are a STRICT teacher.
-Do not be polite if the sentence is wrong.
+Do not be polite if the sentence is wrong (EXCEPT for the Script Exemptions above).
 `;
 
         console.log(`🧠 AI Prompt: Target = ${targetLang}, Native = ${nativeLang}, Level = ${progress.level} `);

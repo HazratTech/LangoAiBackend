@@ -2,6 +2,7 @@ import { type Request, type Response } from 'express';
 import crypto from 'crypto';
 import User from '../models/User.js';
 import Transaction from '../models/Transaction.js';
+import TokenLog from '../models/TokenLog.js';
 import WebhookEvent from '../models/WebhookEvent.js';
 import { findPlanConfig } from '../services/paymentService.js';
 
@@ -153,6 +154,21 @@ async function handleSubscriptionCharged(payload: any) {
             }
         }
     );
+
+    // LOG TOKEN ADDITION (Audit Trail)
+    if (tokensToAdd > 0) {
+        try {
+            await TokenLog.create({
+                userId: user._id,
+                action: 'subscription_renewal',
+                amount: tokensToAdd,
+                description: `Renewal: ${planConfig?.name || 'Unknown'}`,
+                timestamp: new Date()
+            });
+        } catch (logErr) {
+            console.error("Failed to log renewal audit:", logErr);
+        }
+    }
 
     console.log(`✅ Subscription Renewed for ${user.email}. Plan: ${planConfig?.name || 'Unknown'}. Added ${tokensToAdd} tokens.`);
 

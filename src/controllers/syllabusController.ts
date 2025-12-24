@@ -66,7 +66,7 @@ export const getSyllabus = async (req: Request, res: Response): Promise<void> =>
                 // We match loosely by TOPIC since titles might vary slightly in generation
                 // Or ideally, we store the 'syllabusId' in the Lesson model. 
                 // For MVP, we'll try to match by exact Topic or simplistic Title match
-                const existing = existingLessons.find(l => l.topic === lesson.topic);
+                const existing = existingLessons.find(l => l.topic === lesson.topic && l.title === lesson.title);
 
                 return {
                     ...lesson,

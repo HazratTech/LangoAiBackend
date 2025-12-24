@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { getPricingForCountry, detectCountry, createRazorpayOrder, createRazorpaySubscription, cancelRazorpaySubscription, findPlanConfig, fetchRazorpaySubscription } from '../services/paymentService.js';
 import User from '../models/User.js';
 import Transaction from '../models/Transaction.js';
+import TokenLog from '../models/TokenLog.js';
 
 interface AuthRequest extends Request {
     auth?: {
@@ -233,6 +234,21 @@ export const verifyPayment = async (req: AuthRequest, res: Response): Promise<vo
                     user.periodTokensUsed = 0;
 
                     await user.save();
+
+                    // Log Token Addition (Audit Trail)
+                    if (planTokens && planTokens > 0) {
+                        try {
+                            await TokenLog.create({
+                                userId: user._id,
+                                action: 'purchase',
+                                amount: planTokens,
+                                description: `Purchase: ${planName}`,
+                                timestamp: new Date()
+                            });
+                        } catch (logErr) {
+                            console.error("Failed to log token purchase audit:", logErr);
+                        }
+                    }
 
                     // Create Transaction Record (Ledger)
                     try {

@@ -3,6 +3,7 @@ import Vocabulary from '../models/Vocabulary.js';
 
 import User from '../models/User.js';
 import WordProgress from '../models/WordProgress.js';
+import { getLanguageConfig, LANGUAGES } from '../config/languages.js';
 
 export const getVocabulary = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -33,55 +34,34 @@ export const getVocabulary = async (req: Request, res: Response): Promise<void> 
         // === SCRIPT VALIDATION FILTER ===
         // Robustness: Ensure the *Translation* actually matches the *Native Language* script.
         // This cleans up "mixed" legacy data (e.g. English user seeing Bengali text).
+        // === SCRIPT VALIDATION FILTER ===
+        // Robustness: Ensure the *Translation* actually matches the *Native Language* script.
         const validVocab = vocab.filter(v => {
             const t = v.translation;
-            // Helper Regexes
-            const hasBengali = /[\u0980-\u09FF]/.test(t);
-            const hasHindi = /[\u0900-\u097F]/.test(t); // Devanagari
-            const hasArabic = /[\u0600-\u06FF]/.test(t); // Arabic/Urdu/Persian
-            const hasCyrillic = /[\u0400-\u04FF]/.test(t); // Russian
-            const hasKorean = /[\uAC00-\uD7AF\u1100-\u11FF]/.test(t);
-            const hasJapanese = /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]/.test(t); // Hiragana/Katakana/Kanji
-            const hasChinese = /[\u4E00-\u9FAF]/.test(t);
-            const hasThai = /[\u0E00-\u0E7F]/.test(t);
+            if (!t) return false;
 
-            switch (nativeLang) {
-                case 'English':
-                case 'Spanish':
-                case 'French':
-                case 'German':
-                case 'Italian':
-                case 'Portuguese':
-                case 'Indonesian':
-                case 'Turkish': // Uses Latin
-                    // REJECT if it contains non-Latin scripts (just checking major ones for now)
-                    if (hasBengali || hasHindi || hasArabic || hasCyrillic || hasKorean || hasJapanese || hasChinese || hasThai) {
-                        return false;
-                    }
-                    return true;
+            const nativeConfig = getLanguageConfig(nativeLang);
 
-                case 'Bengali':
-                    return hasBengali;
-                case 'Hindi':
-                case 'Marathi':
-                    return hasHindi;
-                case 'Urdu':
-                case 'Arabic':
-                case 'Farsi':
-                    return hasArabic;
-                case 'Russian':
-                    return hasCyrillic;
-                case 'Korean':
-                    return hasKorean;
-                case 'Japanese':
-                    return hasJapanese;
-                case 'Chinese':
-                    return hasChinese;
-
-                // Fallback for others (Tamil, Telugu etc - if we haven't defined regex, let them pass for now)
-                default:
-                    return true;
+            // 1. If Native Language has a specific script (e.g. Arabic, Bengali), enforce it.
+            if (nativeConfig.isNonLatin && nativeConfig.scriptRegex) {
+                const regex = new RegExp(nativeConfig.scriptRegex);
+                return regex.test(t);
             }
+
+            // 2. If Native Language is Latin (English/Spanish etc), ensure it does NOT contain other major scripts.
+            // This prevents "mixed" data where an English user sees Bengali text as the translation.
+            if (!nativeConfig.isNonLatin) {
+                const foreignScripts = LANGUAGES
+                    .filter(l => l.scriptRegex && l.isNonLatin)
+                    .map(l => l.scriptRegex)
+                    .join('|');
+
+                if (foreignScripts && new RegExp(foreignScripts).test(t)) {
+                    return false;
+                }
+            }
+
+            return true;
         });
 
         res.status(200).json(validVocab);

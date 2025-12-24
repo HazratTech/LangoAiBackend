@@ -8,7 +8,7 @@ export interface ILesson extends Document {
     difficulty: string;
     content: string; // Markdown content (Legacy/Summary)
     modules: {
-        type: 'concept' | 'vocabulary' | 'dialogue' | 'exercise';
+        type: 'concept' | 'vocabulary' | 'dialogue' | 'exercise' | 'recognition_exercise' | 'structure_focus' | 'sentence_builder' | 'fill_in_blank' | 'error_detection' | 'mini_comprehension';
         data: any;
     }[];
     vocabulary: IVocabulary[]; // Embedded for simplicity
@@ -41,7 +41,7 @@ const LessonSchema: Schema = new Schema({
     // structured modules
     modules: [
         {
-            type: { type: String, enum: ['concept', 'vocabulary', 'dialogue', 'exercise'] }, // Added 'vocabulary'
+            type: { type: String, enum: ['concept', 'vocabulary', 'dialogue', 'exercise', 'recognition_exercise', 'structure_focus', 'sentence_builder', 'fill_in_blank', 'error_detection', 'mini_comprehension'] }, // Added 'vocabulary'
             data: { type: Schema.Types.Mixed } // Flexible payload for each type
         }
     ],
