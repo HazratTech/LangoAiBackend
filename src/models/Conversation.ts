@@ -10,6 +10,7 @@ export interface IConversation extends Document {
     userId: string;
     language: string;
     nativeLanguage?: string; // New field
+    mode?: 'LEARN' | 'PRACTICE' | 'CHAT'; // Persist Mode
     messages: IMessage[];
     createdAt: Date;
     updatedAt: Date;
@@ -20,6 +21,7 @@ const ConversationSchema = new Schema<IConversation>(
         userId: { type: String, required: true },
         language: { type: String, required: true, default: 'Spanish' },
         nativeLanguage: { type: String, default: 'English' }, // Default for migration
+        mode: { type: String, enum: ['LEARN', 'PRACTICE', 'CHAT'], default: 'PRACTICE' },
         messages: [
             {
                 role: { type: String, enum: ['user', 'assistant'], required: true },

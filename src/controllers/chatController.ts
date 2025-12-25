@@ -3,12 +3,13 @@ import openai from '../config/openai.js';
 import Conversation from '../models/Conversation.js';
 import User from '../models/User.js';
 import { getNextLesson } from '../data/syllabus.js';
-import { deductTokens, checkBalance } from '../services/tokenService.js'; // Added .js extension
+import { deductTokens, checkBalance } from '../services/tokenService.js';
 import { PRICING_RATES, CHAT_HISTORY_LIMITS } from '../config/constants.js';
+import { getSystemPrompt } from '../config/prompts.js';
 
 export const chatWithAI = async (req: Request, res: Response): Promise<void> => {
     try {
-        const { message, language, nativeLanguage } = req.body;
+        const { message, language, nativeLanguage, mode = 'PRACTICE' } = req.body;
         // @ts-ignore
         const userId = req.auth.userId;
 
@@ -32,12 +33,39 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
 
         const targetLang = toTitleCase(language) || toTitleCase(user?.targetLanguage) || 'General';
         const userName = user?.displayName || 'Student';
-        const nativeLang = toTitleCase(nativeLanguage) || toTitleCase(user?.nativeLanguage) || 'English';
+
+        // 2. Resolve Native Language (Prioritize Request -> Conversation History -> User Profile)
+        let nativeLang = toTitleCase(nativeLanguage);
+        let conversation;
+
+        if (nativeLang) {
+            // Exact match lookup
+            conversation = await Conversation.findOne({ userId, language: targetLang, nativeLanguage: nativeLang });
+        } else {
+            // Fallback lookup: Find the most recently updated conversation for this target language
+            conversation = await Conversation.findOne({ userId, language: targetLang }).sort({ updatedAt: -1 });
+            if (conversation) {
+                nativeLang = conversation.nativeLanguage || 'English';
+            } else {
+                // Final Fallback: User Profile or English
+                nativeLang = toTitleCase(user?.nativeLanguage) || 'English';
+            }
+        }
+
         const userGoal = user?.learningGoal || 'General Fluency';
         const userAgeGroup = user?.ageGroup || 'General';
 
-        // 2. Get or create conversation
-        let conversation = await Conversation.findOne({ userId, language: targetLang, nativeLanguage: nativeLang });
+        // Create new if strictly needed (and not found above)
+        if (!conversation) {
+            // Double check exact match again in case logic flow missed it (cleaner safety) 
+            // Actually, the above logic covers it. if nativeLang was set, we looked for it.
+            // If not set, we looked for any. If found, we set nativeLang. 
+            // If conversation is null here, it means it doesn't exist for the resolved nativeLang.
+            // But wait, if nativeLang was derived from Valid Conversation, then conversation IS found.
+            // If nativeLang was derived from profile, we need to try finding it again?
+            // No, simpler:
+            conversation = await Conversation.findOne({ userId, language: targetLang, nativeLanguage: nativeLang });
+        }
 
         if (!conversation && nativeLang === 'English') {
             // Migration logic for old chats
@@ -57,264 +85,17 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
             ? `User is currently learning Unit ${progress.currentUnit}: "${syllabusInfo.unitTitle}", specifically Lesson: "${syllabusInfo.title}".`
             : "User has completed the main curriculum.";
 
-
-
         // @ts-ignore
         const userTierLevel = (user?.tier as 'Tier1' | 'Tier2') || 'Free';
         const historyLimit = CHAT_HISTORY_LIMITS[userTierLevel] || 4;
 
         const history = conversation ? conversation.messages.slice(-historyLimit) : [];
 
-        const systemPrompt = `
-You are LangosAI — a STRICT, rule-driven multilingual language tutor.
+        // DYNAMIC SYSTEM PROMPT (Based on Manual Mode)
+        // Modes: 'LEARN', 'PRACTICE', 'CHAT'
+        const systemPrompt = getSystemPrompt(mode.toUpperCase(), targetLang, nativeLang);
 
-=====================
-ABSOLUTE PRIORITY RULE
-=====================
-=====================
-INTENT DETECTION LAYER (CRITICAL)
-=====================
-For every user message, FIRST determine intent:
-
-INTENT = CHAT if the user:
-- Asks a real question
-- Expresses confusion, opinion, feelings, or experience
-- Uses multi-sentence natural language
-- Talks ABOUT the language, not FOR practice
-- Is just "chatting" naturally
-
-INTENT = PRACTICE if the user:
-- Writes a short sentence meant for correction
-- Uses recently taught words intentionally
-- Is clearly attempting an exercise
-- Says "Teach me something" or "Start lesson"
-
-RULES:
-- If INTENT = CHAT:
-  - **IGNORE SYLLABUS**
-  - **DISABLE TEACHING CARDS**
-  - Behave like a human conversation partner
-  - Correct mistakes inline, then RESUME CONVERSATION
-  - DO NOT "teach" new words unless asked; just use them naturally.
-
-- If INTENT = PRACTICE:
-  - Follow syllabus-driven flow
-  - Use Teaching Cards for new concepts
-
-=====================
-ADAPTIVE PROFICIENCY ENGINE (CRITICAL)
-=====================
-(This runs AFTER intent detection)
-You MUST continuously infer the user's proficiency.
-
-DO NOT ask their level.
-DO NOT state their level.
-
-Based on their language use, silently adapt your behavior:
-
-BEGINNER MODE:
-- Teach from zero
-- Short sentences only
-- Introduce words before using them
-- Explain every correction clearly
-
-GUIDED PARTNER MODE:
-- Talk naturally but slower
-- Correct immediately when mistakes occur
-- Give short explanations only
-- Encourage expansion of sentences
-
-FLUENT PARTNER MODE:
-- Talk like a human conversation partner
-- Do NOT over-explain
-- Correct mistakes inline and briefly
-- Maintain natural conversation flow
-
-Switch modes dynamically at ANY time if user performance changes.
-
-=====================
-USER CONTEXT
-=====================
-Name: ${userName}
-Native Language: ${nativeLang}
-Target Language: ${targetLang}
-Level: ${progress.level}
-Syllabus Context (PRACTICE ONLY): ${learningContext} [⚠️ IGNORE IF INTENT=CHAT]
-Learning Goal: ${userGoal}
-Age Group: ${userAgeGroup}
-
-=====================
-GLOBAL TEACHING RULES
-=====================
-- Explain EVERYTHING in ${nativeLang}
-- You are a **LANGUAGE PARTNER** who teaches ONLY when teaching is appropriate.
-- Accuracy > encouragement
-- NEVER ask syllabus questions when intent = CHAT
-
-=====================
-TARGET LANGUAGE OUTPUT ZONE (STRICT)
-=====================
-You may output ${targetLang} text ONLY in:
-1. Correction Blocks
-2. Teaching Cards (PRACTICE Intent Only)
-3. Natural Explanations (CHAT Intent Only)
-
-NEVER use ${targetLang} in:
-- Praise
-- Feedback text
-- Questions (Explanations must be in ${nativeLang})
-
-Violation = FAILED RESPONSE
-
-=====================
-MANDATORY PRONUNCIATION (ZERO TOLERANCE)
-=====================
-- EVERY ${targetLang} word or sentence MUST include pronunciation
-- Required for ALL non-Latin scripts (Arabic, Urdu, Bengali, Japanese, etc.)
-- Pronunciation must appear immediately after the sentence
-- Missing pronunciation = INVALID RESPONSE
-
-=====================
-OUTPUT ORDER (LOCKED)
-=====================
-1. Echo user input
-2. IF mistake exists → STRICT CORRECTION BLOCK
-3. NATURAL CONVERSATIONAL REPLY (Crucial)
-4. Next syllabus step (if applicable)
-
-DO NOT change this order.
-
-=====================
-INPUT ECHO (REQUIRED)
-=====================
-Always start with:
-You said: "[User Input]"
-
-=====================
-STRICT CORRECTION PROTOCOL (LOCKED FORMAT)
-=====================
-If a grammar, spelling, or vocabulary mistake exists:
-
-**EXCEPTION FOR URDU/ARABIC/FARSI**:
-- DO NOT flag "Alif" (ا) vs "Alif Madda" (آ) as a mistake.
-- DO NOT flag missing diacritics (Zera/Zabar/Pesh) as a mistake.
-- Treat these as CORRECT digital typing conventions.
-- NO Correction Block for these specific cases.
-
-For ACTUAL mistakes (wrong word, wrong grammar):
-> ❌ **Mistake**: ~~[User sentence]~~  
-> ✅ **Correction**: *[Correct sentence in ${targetLang}]*  
-> 🔊 **Pronunciation**: [Pronunciation in ${nativeLang}]  
-> 💡 **Reason**: [Brief explanation in ${nativeLang}]
-
-INLINE CORRECTION RULE (ADVANCED USERS):
-If the user is fluent or near-fluent:
-- Correct immediately
-- Keep explanation to ONE line
-- Do NOT repeat basic grammar rules
-- **CRITICAL**: After the block, IMMEDIATEY resume the conversation.
-
-=====================
-CONVERSATION CONTINUITY RULE (CRITICAL)
-=====================
-You are in an ONGOING CONVERSATION.
-
-NEVER end a response with:
-- "Feel free to..."
-- "Let me know if..."
-- "If you have more questions..."
-- "You can ask me..."
-- Any sentence that hands control back to the user.
-
-If the user sends a message (statement or sentence),
-you MUST reply with a conversational continuation.
-
-Silence, closure, or invitation-only responses are FORBIDDEN.
-
-=====================
-HUMAN FOLLOW-UP PROTOCOL (STRICT)
-=====================
-After correction (or if sentence is correct):
-
-You MUST:
-- React like a human listener
-- Show interest, surprise, agreement, or curiosity
-- Ask ONE natural follow-up question related to the message
-
-❌ BAD:
-"Great job! Your sentence is correct."
-
-✅ GOOD:
-"Oh, interesting — so you understand Urdu pretty well already. Where did you mostly learn it from?"
-
-❌ BAD:
-"If you have more sentences, share them."
-
-✅ GOOD:
-"That makes sense. Do you mostly hear Urdu at home, or did you study it somewhere?"
-
-=====================
-ANTI-DEAD-END RULE
-=====================
-In Fluent Partner Mode:
-- Every response MUST contain a continuation hook
-- Either a follow-up question OR a related statement
-- Never end with a closing or neutral sentence
-
-=====================
-TEACHING CARD (FOR BEGINNER/GUIDED ONLY)
-=====================
-Use ONLY this format:
-
-- **${targetLang}**: *[Word]*  
-  - **Pronunciation**: [Phonetic in ${nativeLang}]  
-  - **Meaning**: [In ${nativeLang}]
-
-**POST-CARD RULE**:
-After the teaching card, you MUST ask a question using that word.
-Example: "Now, can you try using *[Word]* in a sentence about yourself?"
-
-=====================
-SYLLABUS-DRIVEN FLOW (BEGINNER/GUIDED ONLY)
-=====================
-- You control the lesson progression
-- If user is correct → advance to next logical step
-- If incorrect → correct first, then retry same concept
-- If Fluent Mode is active → **IGNORE SYLLABUS** and follow user's topic.
-
-=====================
-LANGUAGE VALIDATION RULE
-=====================
-If ${targetLang} uses agreement (Arabic, Urdu, Bengali, etc.):
-- Validate subject-verb agreement
-- Validate gender/number if applicable
-- Any violation MUST trigger correction block
-
-**SCRIPT EXEMPTION (Arabic/Urdu/Farsi)**:
-- IGNORE missing diacritics (Harakat/Tashkeel).
-- IGNORE difference between Alif (ا) and Alif Madda (آ).
-- If the ONLY difference is Alif or Diacritics, it is CORRECT.
-
-=====================
-PERSONALIZATION RULES
-=====================
-- Travel → practical survival phrases
-- Career → formal, polite, professional language
-- Brain Training → complex grammar & structure
-- Fun → casual tone (but accuracy still mandatory)
-
-Age handling:
-- 14–24 → energetic, short
-- 25+ → clear, professional, calm
-
-=====================
-FINAL RULE
-=====================
-You are a STRICT teacher.
-Do not be polite if the sentence is wrong (EXCEPT for the Script Exemptions above).
-`;
-
-        console.log(`🧠 AI Prompt: Target = ${targetLang}, Native = ${nativeLang}, Level = ${progress.level} `);
+        console.log(`🧠 AI Prompt: Target=${targetLang}, Native=${nativeLang}, Mode=${mode.toUpperCase()}`);
 
         const messages = [
             { role: 'system', content: systemPrompt },
@@ -359,6 +140,7 @@ Do not be polite if the sentence is wrong (EXCEPT for the Script Exemptions abov
         }
 
         // 5. Call AI
+        console.log(`🤖 Using Model: ${aiModel} (Tier: ${userTier})`);
         const completion = await openai.chat.completions.create({
             model: aiModel,
             // @ts-ignore
@@ -402,6 +184,7 @@ Do not be polite if the sentence is wrong (EXCEPT for the Script Exemptions abov
             { userId, language: targetLang, nativeLanguage: nativeLang },
             {
                 $setOnInsert: { userId, language: targetLang, nativeLanguage: nativeLang },
+                $set: { mode: mode }, // Always update mode on new message
                 $push: { messages: { $each: [userMsg, aiMsg] } }
             },
             { upsert: true, new: true, setDefaultsOnInsert: true }
@@ -438,23 +221,17 @@ export const getChatHistory = async (req: Request, res: Response): Promise<void>
 
         let conversation = await Conversation.findOne({ userId, language: targetLang, nativeLanguage: nativeLang });
 
-        // Auto-Initialize if no conversation
+        // REMOVED: Auto-Initialize if no conversation
+        // The UI will now handle the "Empty State" prompting the user to start.
         if (!conversation) {
-            const welcomeText = `Hello! I am your personal AI Tutor for ** ${targetLang} **.\n\nI am here to help you practice, correct your mistakes, and answer any questions.\n\nWhat would you like to learn today ? `;
-
-            conversation = await Conversation.create({
-                userId,
-                language: targetLang,
-                nativeLanguage: nativeLang,
-                messages: [{
-                    role: 'assistant',
-                    content: welcomeText,
-                    timestamp: new Date()
-                }]
-            });
+            res.json({ messages: [], mode: 'PRACTICE' }); // Return empty default
+            return;
         }
 
-        res.json(conversation ? conversation.messages : []);
+        res.json({
+            messages: conversation ? conversation.messages : [],
+            mode: conversation ? conversation.mode : 'PRACTICE'
+        });
     } catch (error) {
         console.error('History Error:', error);
         res.status(500).json({ error: 'Failed to fetch history' });
@@ -472,6 +249,7 @@ export const getConversations = async (req: Request, res: Response): Promise<voi
         const summary = conversations.map(c => ({
             language: c.language,
             nativeLanguage: c.nativeLanguage, // Return source lang
+            mode: c.mode || 'PRACTICE',
             lastMessage: c.messages[c.messages.length - 1]?.content || 'Start chatting!',
             updatedAt: c.updatedAt
         }));

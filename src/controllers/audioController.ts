@@ -3,6 +3,8 @@ import openai from '../config/openai.js';
 import User from '../models/User.js';
 import AudioCache from '../models/AudioCache.js';
 import { getLanguageConfig } from '../config/languages.js';
+import { deductTokens, checkBalance } from '../services/tokenService.js';
+import { AUDIO_RATES } from '../config/constants.js';
 
 // GLOBAL STATE: Track the currently active ElevenLabs API Key index.
 // This implements "Sticky/Stateful Locking" - we stay on a key until it fails (401/429).
@@ -91,8 +93,88 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
             return;
         }
 
+        // ------------------------------------------------------------------
+        // COST CALCULATION & DEDUCTION (If not cached)
+        // ------------------------------------------------------------------
+        const charCount = text.length;
+        const thousands = Math.max(charCount / 1000, 0.001);
+
+        let costPerThousand = 0;
+        let markup = 2; // Default 2x
+
+        // Determine Rate & Applicability
+        let willGenerateParams = null; // { provider: 'ElevenLabs' | 'OpenAI', cost: number }
+
+        if (isProPower) {
+            // ElevenLabs
+            costPerThousand = AUDIO_RATES.ElevenLabs;
+            markup = 2;
+            willGenerateParams = { provider: 'ElevenLabs' };
+        } else if (config.ttsProvider === 'openai' || config.isNonLatin) {
+            // Standard via OpenAI Bridge
+            costPerThousand = AUDIO_RATES.OpenAI;
+            markup = user?.tier === 'Tier1' ? 2 : 3;
+            willGenerateParams = { provider: 'OpenAI' };
+        }
+
+        // Only Deduct if we are actually going to generate paid audio
+        if (willGenerateParams) {
+            const estimatedCost = (costPerThousand * thousands) * markup;
+            // Round to 4 decimals
+            const finalDeduction = Math.ceil(estimatedCost * 10000) / 10000;
+
+            if (finalDeduction > 0) {
+                if ((user?.tokens || 0) < finalDeduction) {
+                    res.status(402).json({ error: 'Insufficient tokens for Audio', required: finalDeduction });
+                    return;
+                }
+
+                // Deduct NOW
+                await deductTokens(userId, finalDeduction, `tts_gen_${willGenerateParams.provider}_${charCount}chars`);
+                console.log(`💰 Deducted ${finalDeduction} tokens for ${charCount} chars TTS (${willGenerateParams.provider}).`);
+            }
+        }
+
         // --- 4. ACCESS CONTROL (After Cache Miss) ---
         if (!isProPower) {
+            // SPECIAL HANDLING: Configured OpenAI Languages (Urdu, Arabic, or Manual Overrides like Italian)
+            // Browser TTS is often terrible for these. We use OpenAI TTS (Cheaper than ElevenLabs) as a "Tier 1" bridge.
+            if (config.ttsProvider === 'openai' || config.isNonLatin) {
+                console.log(`✨ Standard User (OpenAI Configured) - Switching to OpenAI TTS (Bridge)`);
+                const openaiVoice = 'alloy'; // Standard neutral voice
+
+                // 4a. Check OpenAI Cache
+                const cachedOpenAI = await AudioCache.findOne({ text, language, voice: openaiVoice });
+                if (cachedOpenAI) {
+                    console.log(`🔊 Serving Cached (OpenAI) Audio`);
+                    res.set('Content-Type', 'audio/mpeg');
+                    res.send(cachedOpenAI.audioData);
+                    return;
+                }
+
+                // 4b. Generate OpenAI
+                try {
+                    console.log(`🎙️ Generating OpenAI TTS | Voice: ${openaiVoice}`);
+                    const mp3 = await openai.audio.speech.create({
+                        model: "tts-1",
+                        voice: openaiVoice,
+                        input: text,
+                    });
+
+                    const buffer = Buffer.from(await mp3.arrayBuffer());
+
+                    // Cache it
+                    await AudioCache.create({ text, language, voice: openaiVoice, audioData: buffer });
+
+                    res.set('Content-Type', 'audio/mpeg');
+                    res.send(buffer);
+                    return;
+                } catch (oaError) {
+                    console.error("OpenAI TTS Failed, falling back to browser:", oaError);
+                    // Fallthrough to 404
+                }
+            }
+
             console.log(`🚫 Standard User - Cache Miss - Falling back to Browser TTS`);
             res.status(404).json({ error: 'Audio not found in cache. Using browser fallback.' });
             return;

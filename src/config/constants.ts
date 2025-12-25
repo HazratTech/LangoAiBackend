@@ -22,3 +22,9 @@ export const CHAT_HISTORY_LIMITS = {
     'Tier1': 8,
     'Tier2': 16
 };
+
+// Costs per 1,000 characters
+export const AUDIO_RATES = {
+    OpenAI: 0.015,     // ~$0.015 per 1k chars (Standard)
+    ElevenLabs: 0.18   // ~$0.18 per 1k chars (Premium)
+};
