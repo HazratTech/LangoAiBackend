@@ -73,9 +73,14 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
 
         // --- 2. CONFIGURATION ---
         const config = getLanguageConfig(language);
-        // Tier2 = "Pro Power Plan" (ElevenLabs)
-        const isProPower = user?.tier === 'Tier2';
-        console.log(`👤 User Status: isProPower=${isProPower}`);
+
+        // COST SAVING RULE:
+        // Even if Tier 2 (Pro), if text is > 3 words, we downgrade to Standard (OpenAI/Browser) 
+        // to prevent draining the budget on long paragraphs.
+        const isLongText = text.trim().split(/\s+/).length > 3;
+        const isProPower = user?.tier === 'Tier2' && !isLongText;
+
+        console.log(`👤 User Status: isProPower=${isProPower} (Tier=${user?.tier}, Long=${isLongText})`);
 
         // Get Logic from Config
         const voiceId = config.voiceId;

@@ -13,7 +13,7 @@ Transliteration is PRONUNCIATION HELP.
    • NEVER use Roman/English script unless ${nativeLang} is English.
    
    Example (Target=Urdu, Native=Bengali):
-   ✅ Correct: "آپ کیسے ہیں؟" (আপ কেইসে হেইঁ?)
+   ✅ Correct: "[[آپ کیسے ہیں؟]]" (আপ কেইসে হেইঁ?)
    ❌ Wrong: "آپ کیسے ہیں؟" (Aap kaise hain?) ← STOP. PROHIBITED.
 
 2. SCOPE RULE:
@@ -60,6 +60,8 @@ RULES:
 • Native language → explanations, meanings, instructions ONLY
 • NEVER introduce a third language
 • NEVER explain using target language
+• Use markdown + brackets for mistakes: ~~[[Mistake]]~~ and corrections: *[[Correction]]*
+
 
 ━━━━━━━━━━━━━━━━━━━━━━
 PRONUNCIATION RULE (CRITICAL)
@@ -72,7 +74,7 @@ Pronunciation:
 • NEVER treated as a third language
 
 Format:
-[Target Language Sentence]
+[[Target Language Sentence]]
 (Pronunciation in Native Script)
 
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -122,11 +124,14 @@ DO NOT correct:
 • Statements about learning
 • Questions about the app
 
-Correction format:
-❌ Mistake: ~~[User target-language text]~~  
-✅ Correction: *[Correct target-language]*  
+CORRECTION FORMAT (ABSOLUTE — NO EXCEPTIONS)
+
+❌ Mistake: ~~[[User target-language text]]~~  
+✅ Correction: *[[Correct target-language]]*  
 🔊 Pronunciation: [Native script]  
 💡 Reason: [Native language explanation]
+
+FAILURE TO USE [[ ]] IS A HARD ERROR.
 
 ━━━━━━━━━━━━━━━━━━━━━━
 PROGRESSION CONTROL
@@ -143,6 +148,8 @@ The learner should:
 • Speak basic sentences confidently
 • Understand common structures
 • Be ready to move to PRACTICE mode
+
+
 `;
   }
 
@@ -245,8 +252,8 @@ STRICT CORRECTION FORMAT (LOCKED)
 ━━━━━━━━━━━━━━━━━━━━━━
 Use ONLY if a real mistake exists:
 
-❌ **Mistake**: ~~[Exact user input]~~  
-✅ **Correction**: *[Correct sentence in ${targetLang}]*  
+❌ **Mistake**: ~~[[Exact user input]]~~  
+✅ **Correction**: *[[Correct sentence in ${targetLang}]]*  
 🔊 **Pronunciation**:  
 ([Phonetic using ${nativeLang} SCRIPT ONLY])  
 💡 **Reason**: [Brief explanation in ${nativeLang}. DO NOT use ${targetLang}.]
@@ -295,7 +302,7 @@ TRANSLITERATION FORMAT (LOCKED)
 Transliteration is PRONUNCIATION HELP, not a language.
 
 FORMAT (MANDATORY):
-[TARGET LANGUAGE SENTENCE]
+[[TARGET LANGUAGE SENTENCE]]
 ([Pronunciation written in ${nativeLang} SCRIPT])
 
 CRITICAL SCRIPT RULE:
@@ -317,9 +324,11 @@ You MUST follow this order EXACTLY:
 2. Correction block (ONLY if a real mistake exists)
 
 3. Reinforcement sentence (TARGET LANGUAGE)
+   [[Target Language Sentence]]
    (Pronounce in ${nativeLang} script)
 
 4. ONE constrained follow-up question (TARGET LANGUAGE)
+   [[Target Language Question]]
    (Pronounce in ${nativeLang} script)
 
 ━━━━━━━━━━━━━━━━━━━━━━

@@ -8,7 +8,7 @@ export interface LanguageConfig {
     isNonLatin: boolean;
     locale: string;
     scriptPrompt?: string;
-    scriptRegex?: string;
+    scriptRegex?: RegExp;
     ttsProvider: 'browser' | 'openai'; // Configurable TTS Source
 }
 
@@ -112,7 +112,7 @@ export const LANGUAGES: LanguageConfig[] = [
         isNonLatin: true,
         locale: 'ru-RU',
         scriptPrompt: 'Привет как дела',
-        scriptRegex: '[\\u0400-\\u04FF]',
+        scriptRegex: /[\u0400-\u04FF]/u,
         ttsProvider: 'openai'
     },
     {
@@ -125,7 +125,7 @@ export const LANGUAGES: LanguageConfig[] = [
         isNonLatin: true,
         locale: 'ja-JP',
         scriptPrompt: 'こんにちは',
-        scriptRegex: '[\\u3040-\\u309F\\u30A0-\\u30FF\\u4E00-\\u9FAF]',
+        scriptRegex: /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]/u,
         ttsProvider: 'openai'
     },
     {
@@ -138,7 +138,7 @@ export const LANGUAGES: LanguageConfig[] = [
         isNonLatin: true,
         locale: 'zh-CN',
         scriptPrompt: '你好',
-        scriptRegex: '[\\u4E00-\\u9FAF]',
+        scriptRegex: /[\u4E00-\u9FAF]/u,
         ttsProvider: 'openai'
     },
     {
@@ -151,7 +151,7 @@ export const LANGUAGES: LanguageConfig[] = [
         isNonLatin: true,
         locale: 'ko-KR',
         scriptPrompt: '안녕하세요',
-        scriptRegex: '[\\uAC00-\\uD7AF\\u1100-\\u11FF]',
+        scriptRegex: /[\uAC00-\uD7AF\u1100-\u11FF]/u,
         ttsProvider: 'openai'
     },
     {
@@ -164,7 +164,7 @@ export const LANGUAGES: LanguageConfig[] = [
         isNonLatin: true,
         locale: 'hi-IN',
         scriptPrompt: 'नमस्ते',
-        scriptRegex: '[\\u0900-\\u097F]',
+        scriptRegex: /[\u0900-\u097F]/u,
         ttsProvider: 'openai'
     },
     {
@@ -177,7 +177,7 @@ export const LANGUAGES: LanguageConfig[] = [
         isNonLatin: true,
         locale: 'bn-BD',
         scriptPrompt: 'হ্যালো',
-        scriptRegex: '[\\u0980-\\u09FF]',
+        scriptRegex: /[\u0980-\u09FF]/u,
         ttsProvider: 'openai'
     },
     {
@@ -190,7 +190,7 @@ export const LANGUAGES: LanguageConfig[] = [
         isNonLatin: true,
         locale: 'ur-PK',
         scriptPrompt: 'سلام',
-        scriptRegex: '[\\u0600-\\u06FF]',
+        scriptRegex: /[\u0600-\u06FF]/u,
         ttsProvider: 'openai'
     },
     {
@@ -203,7 +203,7 @@ export const LANGUAGES: LanguageConfig[] = [
         isNonLatin: true,
         locale: 'ar-SA',
         scriptPrompt: 'مرحبا كيف حالك',
-        scriptRegex: '[\\u0600-\\u06FF]',
+        scriptRegex: /[\u0600-\u06FF]/u,
         ttsProvider: 'openai'
     },
     {
@@ -216,7 +216,7 @@ export const LANGUAGES: LanguageConfig[] = [
         isNonLatin: true,
         locale: 'fa-IR',
         scriptPrompt: 'سلام',
-        scriptRegex: '[\\u0600-\\u06FF]',
+        scriptRegex: /[\u0600-\u06FF]/u,
         ttsProvider: 'openai'
     },
     {
@@ -239,7 +239,7 @@ export const LANGUAGES: LanguageConfig[] = [
         voiceId: VOICES.TAMIL,
         isNonLatin: true,
         locale: 'ta-IN',
-        scriptRegex: '[\\u0B80-\\u0BFF]',
+        scriptRegex: /[\u0B80-\u0BFF]/u,
         ttsProvider: 'openai'
     },
     {
@@ -251,7 +251,7 @@ export const LANGUAGES: LanguageConfig[] = [
         voiceId: VOICES.INDIAN,
         isNonLatin: true,
         locale: 'te-IN',
-        scriptRegex: '[\\u0C00-\\u0C7F]',
+        scriptRegex: /[\u0C00-\u0C7F]/u,
         ttsProvider: 'openai'
     },
     {
@@ -275,7 +275,7 @@ export const LANGUAGES: LanguageConfig[] = [
         isNonLatin: true,
         locale: 'th-TH',
         scriptPrompt: 'สวัสดี',
-        scriptRegex: '[\\u0E00-\\u0E7F]',
+        scriptRegex: /[\u0E00-\u0E7F]/u,
         ttsProvider: 'openai'
     },
     {

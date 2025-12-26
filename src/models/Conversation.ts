@@ -4,13 +4,14 @@ interface IMessage {
     role: 'user' | 'assistant';
     content: string;
     timestamp: Date;
+    mode?: 'LEARN' | 'PRACTICE' | 'CHAT'; // Per-message mode
 }
 
 export interface IConversation extends Document {
     userId: string;
     language: string;
     nativeLanguage?: string; // New field
-    mode?: 'LEARN' | 'PRACTICE' | 'CHAT'; // Persist Mode
+    mode?: 'LEARN' | 'PRACTICE' | 'CHAT'; // Last active mode (fallback)
     messages: IMessage[];
     createdAt: Date;
     updatedAt: Date;
@@ -27,6 +28,7 @@ const ConversationSchema = new Schema<IConversation>(
                 role: { type: String, enum: ['user', 'assistant'], required: true },
                 content: { type: String, required: true },
                 timestamp: { type: Date, default: Date.now },
+                mode: { type: String, enum: ['LEARN', 'PRACTICE', 'CHAT'] } // Optional, defaults to conversation mode if missing
             },
         ],
     },

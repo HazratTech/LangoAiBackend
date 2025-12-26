@@ -6,6 +6,8 @@ import { getNextLesson } from '../data/syllabus.js';
 import { deductTokens, checkBalance } from '../services/tokenService.js';
 import { PRICING_RATES, CHAT_HISTORY_LIMITS } from '../config/constants.js';
 import { getSystemPrompt } from '../config/prompts.js';
+import { getLanguageConfig } from '../config/languages.js';
+import { processLLMOutput } from '../utils/textValidator.js';
 
 export const chatWithAI = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -147,7 +149,23 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
             messages: messages.map(m => ({ role: m.role, content: m.content })),
         });
 
-        const aiResponse = completion.choices[0]?.message?.content || "Oops! I fell asleep. Try again!";
+        const aiResponseRaw = completion.choices[0]?.message?.content || "Oops! I fell asleep. Try again!";
+
+        // ---------------------------------------------------------
+        // 5b. POST-PROCESS & VALIDATE (Strict Mode)
+        // ---------------------------------------------------------
+        const targetConfig = getLanguageConfig(targetLang);
+        const nativeConfig = getLanguageConfig(nativeLang);
+
+        let aiResponse = aiResponseRaw;
+        try {
+            aiResponse = processLLMOutput(aiResponseRaw, targetConfig, nativeConfig);
+        } catch (validationError) {
+            console.error("Validation Pipeline Failed:", validationError);
+            // In production, we might retry or return a fallback. 
+            // For now, we allow it to proceed but logged (or we could return generic error).
+            // Given the requirements, we proceed with "best effort" wrapping done in processLLMOutput.
+        }
 
         // ---------------------------------------------------------
         // 6. FINAL ATOMIC DEDUCTION (Single Turn Only)
@@ -177,14 +195,14 @@ export const chatWithAI = async (req: Request, res: Response): Promise<void> => 
         }
 
         // 7. Save Conversation
-        const userMsg = { role: 'user', content: message, timestamp: new Date() };
-        const aiMsg = { role: 'assistant', content: aiResponse, timestamp: new Date() };
+        const userMsg = { role: 'user', content: message, timestamp: new Date(), mode: mode.toUpperCase() };
+        const aiMsg = { role: 'assistant', content: aiResponse, timestamp: new Date(), mode: mode.toUpperCase() };
 
         await Conversation.findOneAndUpdate(
             { userId, language: targetLang, nativeLanguage: nativeLang },
             {
                 $setOnInsert: { userId, language: targetLang, nativeLanguage: nativeLang },
-                $set: { mode: mode }, // Always update mode on new message
+                $set: { mode: mode.toUpperCase() }, // Update active mode
                 $push: { messages: { $each: [userMsg, aiMsg] } }
             },
             { upsert: true, new: true, setDefaultsOnInsert: true }
