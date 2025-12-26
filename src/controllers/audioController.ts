@@ -76,9 +76,10 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
 
         // COST SAVING RULE:
         // Even if Tier 2 (Pro), if text is > 3 words, we downgrade to Standard (OpenAI/Browser) 
-        // to prevent draining the budget on long paragraphs.
+        // on long paragraphs.
         const isLongText = text.trim().split(/\s+/).length > 3;
-        const isProPower = user?.tier === 'Tier2' && !isLongText;
+        const isTier2 = user?.tier === 'Tier2';
+        const isProPower = isTier2 && !isLongText;
 
         console.log(`👤 User Status: isProPower=${isProPower} (Tier=${user?.tier}, Long=${isLongText})`);
 
@@ -115,8 +116,9 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
             costPerThousand = AUDIO_RATES.ElevenLabs;
             markup = 2;
             willGenerateParams = { provider: 'ElevenLabs' };
-        } else if (config.ttsProvider === 'openai' || config.isNonLatin) {
+        } else if (config.ttsProvider === 'openai' || config.isNonLatin || (isTier2 && isLongText)) {
             // Standard via OpenAI Bridge
+            // Tier 2 Long Text -> OpenAI (Better than browser, cheaper than 11Labs)
             costPerThousand = AUDIO_RATES.OpenAI;
             markup = user?.tier === 'Tier1' ? 2 : 3;
             willGenerateParams = { provider: 'OpenAI' };
@@ -144,7 +146,8 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
         if (!isProPower) {
             // SPECIAL HANDLING: Configured OpenAI Languages (Urdu, Arabic, or Manual Overrides like Italian)
             // Browser TTS is often terrible for these. We use OpenAI TTS (Cheaper than ElevenLabs) as a "Tier 1" bridge.
-            if (config.ttsProvider === 'openai' || config.isNonLatin) {
+            // Tier 2 Long Text also falls here to avoid Browser TTS.
+            if (config.ttsProvider === 'openai' || config.isNonLatin || (isTier2 && isLongText)) {
                 console.log(`✨ Standard User (OpenAI Configured) - Switching to OpenAI TTS (Bridge)`);
                 const openaiVoice = 'alloy'; // Standard neutral voice
 
