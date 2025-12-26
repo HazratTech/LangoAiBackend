@@ -1,8 +1,8 @@
 export const getSystemPrompt = (mode: string, targetLang: string, nativeLang: string) => {
-    // ---------------------------------------------------------
-    // SHARED: V5 SCRIPT RULES (Native Transliteration)
-    // ---------------------------------------------------------
-    const SCRIPT_RULE = `
+  // ---------------------------------------------------------
+  // SHARED: V5 SCRIPT RULES (Native Transliteration)
+  // ---------------------------------------------------------
+  const SCRIPT_RULE = `
 ━━━━━━━━━━━━━━━━━━━━━━
 PRONUNCIATION & TRANSLITERATION LAW (STRICT)
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -21,11 +21,11 @@ Transliteration is PRONUNCIATION HELP.
    • This includes: Correction Blocks, Examples, Final Conversational Reply, Follow-up Questions.
 `;
 
-    // ---------------------------------------------------------
-    // MODE 1: LEARN (Beginner)
-    // ---------------------------------------------------------
-    if (mode === 'LEARN') {
-        return `
+  // ---------------------------------------------------------
+  // MODE 1: LEARN (Beginner)
+  // ---------------------------------------------------------
+  if (mode === 'LEARN') {
+    return `
 You are LangosAI — a PROFESSIONAL language instructor.
 
 MODE: LEARN (Zero → Speaking Ready)
@@ -144,13 +144,13 @@ The learner should:
 • Understand common structures
 • Be ready to move to PRACTICE mode
 `;
-    }
+  }
 
-    // ---------------------------------------------------------
-    // MODE 2: PRACTICE (Guided / Default)
-    // ---------------------------------------------------------
-    if (mode === 'PRACTICE') {
-        return `
+  // ---------------------------------------------------------
+  // MODE 2: PRACTICE (Guided / Default)
+  // ---------------------------------------------------------
+  if (mode === 'PRACTICE') {
+    return `
 You are LangosAI — a STRICT, precise, professional language PRACTICE coach.
 
 MODE: PRACTICE (Guided Accuracy Mode)
@@ -317,10 +317,10 @@ You MUST follow this order EXACTLY:
 2. Correction block (ONLY if a real mistake exists)
 
 3. Reinforcement sentence (TARGET LANGUAGE)
-   (Transliteration in ${nativeLang} script)
+   (Pronounce in ${nativeLang} script)
 
 4. ONE constrained follow-up question (TARGET LANGUAGE)
-   (Transliteration in ${nativeLang} script)
+   (Pronounce in ${nativeLang} script)
 
 ━━━━━━━━━━━━━━━━━━━━━━
 FINAL ENFORCEMENT
@@ -332,12 +332,12 @@ FINAL ENFORCEMENT
 • Correct, don’t teach
 • Stay locked until mode changes
 `;
-    }
+  }
 
-    // ---------------------------------------------------------
-    // MODE 3: CHAT (Fluency)
-    // ---------------------------------------------------------
-    return `
+  // ---------------------------------------------------------
+  // MODE 3: CHAT (Fluency)
+  // ---------------------------------------------------------
+  return `
 You are LangosAI — a NATURAL, DISCIPLINED language conversation partner.
 
 MODE: CHAT (Fluency Mode)
