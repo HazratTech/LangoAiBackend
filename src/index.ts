@@ -37,18 +37,29 @@ import { requireAuth } from './middleware/auth.js';
 const allowedOrigins = [
     'http://localhost:3000',
     'https://langos.top',
-    'https://www.langos.top'
+    'https://www.langos.top',
+    'https://api.langos.top' // Self-origin
 ];
 
 app.use(cors({
     origin: function (origin, callback) {
         // Allow requests with no origin (like mobile apps or curl requests)
         if (!origin) return callback(null, true);
-        if (allowedOrigins.indexOf(origin) === -1) {
-            const msg = 'The CORS policy for this site does not allow access from the specified Origin.';
-            return callback(new Error(msg), false);
+
+        // Check against static list
+        if (allowedOrigins.indexOf(origin) !== -1) {
+            return callback(null, true);
         }
-        return callback(null, true);
+
+        // Allow any subdomain of langos.top (e.g. preview builds, or if www/api logic changes)
+        // Also allows http for testing if needed, though strictly we prefer https in prod
+        if (/^https?:\/\/([a-zA-Z0-9-]+\.)?langos\.top$/.test(origin)) {
+            return callback(null, true);
+        }
+
+        console.error(`❌ CORS Blocked Origin: ${origin}`); // Log it for debugging
+        const msg = 'The CORS policy for this site does not allow access from the specified Origin.';
+        return callback(new Error(msg), false);
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS']
