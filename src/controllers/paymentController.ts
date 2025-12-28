@@ -1,6 +1,6 @@
 import { type Request, type Response } from 'express';
 import crypto from 'crypto';
-import { getPricingForCountry, detectCountry, createRazorpayOrder, createRazorpaySubscription, cancelRazorpaySubscription, findPlanConfig, fetchRazorpaySubscription } from '../services/paymentService.js';
+import { getPricingForCountry, detectCountry, createRazorpayOrder, createRazorpaySubscription, cancelRazorpaySubscription, findPlanConfig, fetchRazorpaySubscription, PRICING_TIERS } from '../services/paymentService.js';
 import User from '../models/User.js';
 import Transaction from '../models/Transaction.js';
 import TokenLog from '../models/TokenLog.js';
@@ -13,6 +13,12 @@ interface AuthRequest extends Request {
         uid: string;
     };
 }
+
+// Ensure plans are initialized (Lazy load or on startup)
+import { ensurePayPalPlans, verifyPayPalSubscription } from '../services/paypalService.js';
+// We should run this once on server start ideally, but safe to call here or check cache
+// For now, let's assume we run it on startup or manually.
+
 
 export const getPricing = async (req: Request, res: Response): Promise<void> => {
     try {
@@ -66,19 +72,33 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
                 const canQueue = ['active', 'cancelled'].includes(user.subscriptionStatus || '') && hasRemainingTime;
 
                 if (canQueue) {
-                    // Check if 'immediate' override is requested
                     const forceImmediate = req.body.immediate === true;
+                    const explicitQueue = req.body.immediate === false;
 
-                    if (newLevel > currentLevel || forceImmediate) {
-                        // UPGRADE or FORCED IMMEDIATE SWITCH:
-                        // Mark as upgrade so we cancel the old one AFTER creation.
-                        actionType = 'upgrade';
-                        startAt = undefined; // Start now
-                    } else {
-                        // DOWNGRADE / CROSSGRADE / RENEWAL (Default): Queue it
-                        // Start AFTER current ends
-                        startAt = user.subscriptionEndDate;
+                    // PRIORITIZE EXPLICIT REQUESTS
+                    if (forceImmediate) {
+                        // Explicit Immediate
+                        actionType = 'upgrade'; // Kept 'upgrade' to trigger cancel-logic below
+                        startAt = undefined;
+                    } else if (explicitQueue) {
+                        // Explicit Schedule (User clicked "Schedule" in modal)
                         actionType = 'queue';
+                        startAt = user.subscriptionEndDate;
+                        console.log(`Explicitly Scheduling Switch for: ${startAt}`);
+                    } else {
+                        // FALLBACK DEFAULT LOGIC (If no preference sent)
+                        if (newLevel > currentLevel) {
+                            // Upgrade -> Default to Immediate
+                            actionType = 'upgrade';
+                            startAt = undefined;
+                        } else {
+                            // Downgrade/Renewal -> Default to Queue
+                            actionType = 'queue';
+                            startAt = user.subscriptionEndDate;
+                        }
+                    }
+
+                    if (actionType === 'queue') {
                         console.log(`Queueing new sub to start at: ${startAt}`);
                     }
                 }
@@ -342,13 +362,22 @@ export const cancelSubscription = async (req: AuthRequest, res: Response): Promi
         }
 
         // 1. If it's a Real Razorpay Sub, cancel via API
-        if (user.razorpaySubscriptionId && user.subscriptionStatus === 'active') {
+        if (user.razorpaySubscriptionId && (user.subscriptionStatus === 'active' || user.subscriptionStatus === 'past_due')) {
             try {
                 await cancelRazorpaySubscription(user.razorpaySubscriptionId);
                 user.subscriptionStatus = 'cancelled';
             } catch (apiError) {
                 console.warn("Failed to cancel on Razorpay (might already be cancelled):", apiError);
                 // Continue to update local state anyway
+            }
+        }
+        // 2. If it's a PayPal Sub, cancel via API
+        else if (user.paypalSubscriptionId && (user.subscriptionStatus === 'active' || user.subscriptionStatus === 'past_due')) {
+            try {
+                await import('../services/paypalService.js').then(m => m.cancelPayPalSubscription(user.paypalSubscriptionId!));
+                user.subscriptionStatus = 'cancelled';
+            } catch (apiError) {
+                console.warn("Failed to cancel on PayPal:", apiError);
             }
         }
 
@@ -381,14 +410,19 @@ export const cancelQueuedSubscription = async (req: AuthRequest, res: Response):
             return;
         }
 
-        // Cancel on Razorpay
+        // Check Provider based on ID format (PayPal uses I-..., Razorpay uses sub_...)
+        const isPayPal = user.queuedSubscriptionId.startsWith('I-');
+
         try {
-            await cancelRazorpaySubscription(user.queuedSubscriptionId);
+            if (isPayPal) {
+                await import('../services/paypalService.js').then(m => m.cancelPayPalSubscription(user.queuedSubscriptionId!));
+            } else {
+                await cancelRazorpaySubscription(user.queuedSubscriptionId);
+            }
         } catch (e) {
-            console.warn("Razorpay cancel failed, removing local record anyway", e);
+            console.warn(`Failed to cancel queued sub (${isPayPal ? 'PayPal' : 'Razorpay'}), removing local record anyway`, e);
         }
 
-        // Clear Local State
         // Clear Local State
         await User.updateOne(
             { _id: user._id },
@@ -436,5 +470,234 @@ export const getPaymentHistory = async (req: AuthRequest, res: Response): Promis
     } catch (error) {
         console.error("Fetch History Error:", error);
         res.status(500).json({ error: "Failed to fetch payment history" });
+    }
+};
+
+// ==========================================
+// PAYPAL INTEGRATION
+// ==========================================
+
+export const createPayPalSubscription = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const { planId, immediate } = req.body; // 'standard' or 'pro', immediate flag
+        const userId = req.auth?.userId;
+
+        if (!userId) {
+            res.status(401).json({ error: 'Unauthorized' });
+            return;
+        }
+
+        // 1. Detect Region & Get Plan Config
+        const ip = req.ip || '127.0.0.1';
+        const { detectCountry, getPricingForCountry } = await import('../services/paymentService.js');
+        const country = detectCountry(ip);
+        const pricing = getPricingForCountry(country);
+
+        const planConfig = pricing.plans.find(p => p.id === planId);
+
+        if (!planConfig) {
+            res.status(400).json({ error: 'Invalid Plan ID for your region' });
+            return;
+        }
+
+        let paypalPlanId = planConfig.paypalPlanId;
+
+        // Fallback: Auto-Generate if Plan ID is missing in Env
+        if (!paypalPlanId || paypalPlanId.includes('PLACEHOLDER')) {
+            console.log(`⚠️ Plan ID missing for ${planConfig.name}. Auto-generating...`);
+
+            // Determine Prefix
+            const { REGIONS } = await import('../services/paymentService.js');
+            const { ensurePayPalPlans } = await import('../services/paypalService.js');
+
+            const isEmerging = REGIONS.EMERGING_MARKETS.includes(country) && country !== 'IN';
+            const prefix = isEmerging ? 'EMERGING_USD' : 'GLOBAL';
+
+            // Create/Get Plans
+            const generatedPlans = await ensurePayPalPlans();
+            paypalPlanId = generatedPlans[`${prefix}_${planId}`];
+        }
+
+        if (!paypalPlanId) {
+            res.status(500).json({ error: 'PayPal Plan Configuration Failed' });
+            return;
+        }
+
+        // 3. Check for Existing Subscription (Upgrade/Downgrade Logic)
+        const user = await User.findOne({ googleId: userId as string });
+        let startTime: string | undefined = undefined;
+
+        if (user && user.paypalSubscriptionId) {
+            // Check if user still has valid days left
+            const hasRemainingTime = user.subscriptionEndDate && user.subscriptionEndDate > new Date();
+
+            console.log(`[PayPal DEBUG] Upgrade Logic Check:`);
+            console.log(` - Immediate Flag: ${immediate}`);
+            console.log(` - Subscription End Date: ${user.subscriptionEndDate}`);
+            console.log(` - Has Remaining Time: ${hasRemainingTime}`);
+
+            // LOGIC:
+            // If user wants 'Immediate' switch OR they have no time left -> Start Now (default) & Cancel Old (LATER).
+            // If user wants 'Scheduled' (default for downgrade) AND has time left -> Start Future & Cancel Old (LATER).
+
+            if (hasRemainingTime && !immediate) {
+                // SCHEDULED SWITCH
+                // Start the new one when the old one ends
+                startTime = user.subscriptionEndDate!.toISOString();
+                console.log(`[PayPal] Scheduling new sub ${planId} to start at ${startTime}`);
+
+                // IMPORTANT: We do NOT cancel here anymore. We wait for successful payment confirmation.
+            } else {
+                // IMMEDIATE SWITCH (Upgrade or Choice)
+                console.log(`[PayPal] Immediate switch to ${planId}. Old sub will be cancelled after verification.`);
+            }
+
+            // removed premature cancellation
+        }
+
+        // 4. Return Plan ID + Start Time to Client
+        // The Client (PayPal Buttons) needs the 'plan_id' to trigger the popup
+        // The 'start_time' is passed in the createSubscription callback on client side?
+        // NO. The Client SDK `actions.subscription.create` takes `plan_id` and `start_time`.
+        // So we must return `startTime` to the frontend.
+
+        res.status(200).json({
+            paypalPlanId: paypalPlanId,
+            planName: planConfig.name,
+            startTime: startTime // ISO String or undefined
+        });
+
+    } catch (error) {
+        console.error("Create PayPal Sub Error:", error);
+        res.status(500).json({ error: 'Failed to initiate PayPal subscription' });
+    }
+};
+
+export const verifyPayPalSubscriptionEndpoint = async (req: AuthRequest, res: Response): Promise<void> => {
+    try {
+        const { subscriptionId, planId } = req.body;
+        const userId = req.auth?.userId;
+
+        if (!userId) {
+            res.status(401).json({ error: 'Unauthorized' });
+            return;
+        }
+
+        // 1. Verify with PayPal
+        const subDetails = await verifyPayPalSubscription(subscriptionId);
+        if (!subDetails || subDetails.status !== 'ACTIVE') {
+            res.status(400).json({ error: 'Subscription not active or verification failed' });
+            return;
+        }
+
+        // 2. Update User
+        const user = await User.findOne({ googleId: userId as string });
+        if (!user) return;
+
+        // Force GLOBAL Plan Config for PayPal (Correct Price/Currency)
+        const planConfig = PRICING_TIERS.GLOBAL.plans.find(p => p.id === planId);
+
+        // Capture OLD Subscription ID for safe cancellation later
+        const oldPayPalSubId = user.paypalSubscriptionId;
+
+        let actionTaken = 'activated';
+
+        // CHECK START TIME (Queue Logic)
+        if (subDetails.start_time) {
+            const startTime = new Date(subDetails.start_time);
+            const now = new Date();
+            // If start time is > 5 mins in future, it is Queued
+            if (startTime.getTime() > (now.getTime() + 5 * 60 * 1000)) {
+                console.log(`[PayPal] Subscription starts in future (${startTime.toISOString()}). Queueing.`);
+
+                user.queuedSubscriptionId = subscriptionId;
+                user.queuedStartDate = startTime;
+
+                // Map Plan ID to Schema Enum using Configuration Tier
+                // planConfig.tier is 'Tier1' | 'Tier2'
+                console.log(`[PayPal] Queueing Plan: ${planId} (Config Tier: ${planConfig?.tier})`);
+
+                if (planConfig?.tier === 'Tier2') user.queuedPlanId = 'tier2';
+                else if (planConfig?.tier === 'Tier1') user.queuedPlanId = 'tier1';
+                else user.queuedPlanId = planId; // Fallback
+
+                // CRITICAL: Prevent Double Renewal by cancelling the OLD subscription's auto-renewal
+                if (oldPayPalSubId && oldPayPalSubId !== subscriptionId) {
+                    try {
+                        console.log(`[PayPal] Cancelling OLD Subscription (Planned Switch): ${oldPayPalSubId}`);
+                        // We rely on dynamic import or existing import if available
+                        await import('../services/paypalService.js').then(m => m.cancelPayPalSubscription(oldPayPalSubId));
+                    } catch (e) {
+                        console.error("Failed to cancel old sub during queue:", e);
+                    }
+                }
+
+                await user.save();
+
+                res.status(200).json({ success: true, message: 'Subscription Scheduled', action: 'queued', startTime });
+                return;
+            }
+        }
+
+        // IMMEDIATE ACTIVATION
+        user.paypalSubscriptionId = subscriptionId;
+        user.subscriptionProvider = 'paypal';
+        user.subscriptionStatus = 'active';
+        user.autoRenew = true;
+        user.tier = planConfig?.tier as any || 'Tier1';
+        user.tokens += planConfig?.tokens || 0;
+
+        // Set Expiry (e.g. 30 days or based on next_billing_time from PayPal)
+        user.subscriptionDate = new Date();
+        user.subscriptionEndDate = subDetails.billing_info?.next_billing_time
+            ? new Date(subDetails.billing_info.next_billing_time)
+            : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+
+        // SAFE CANCELLATION LOGIC
+        // 1. Cancel previous Razorpay if exists
+        if (user.razorpaySubscriptionId) {
+            try {
+                await cancelRazorpaySubscription(user.razorpaySubscriptionId);
+                // @ts-ignore
+                user.razorpaySubscriptionId = undefined;
+            } catch (e) { }
+        }
+
+        // 2. Cancel previous PayPal if exists AND it is NOT the one we just verified
+        // (This happens when we upgrade/crossgrade efficiently)
+        if (oldPayPalSubId && oldPayPalSubId !== subscriptionId) {
+            try {
+                console.log(`[PayPal] Cancelling OLD Active Subscription (Upgrade): ${oldPayPalSubId}`);
+                await import('../services/paypalService.js').then(m => m.cancelPayPalSubscription(oldPayPalSubId));
+            } catch (e) {
+                console.error("Failed to cancel old PayPal sub during immediate switch", e);
+            }
+        }
+
+
+        await user.save();
+
+        // 3. Log Transaction
+        // For PayPal, planConfig.amount is already in cents (e.g., 699 for $6.99)
+        // If we want to store it as a human-readable number or keep consistency?
+        // Razorpay stores 49900 for 499 INR. 
+        // PayPal should store 6.99 or 699?
+        // Frontend likely divides by 100. So 699 is correct for $6.99.
+        await Transaction.create({
+            userId: user._id,
+            paypalSubscriptionId: subscriptionId,
+            amount: planConfig?.amount || 0,
+            currency: 'USD',
+            status: 'success',
+            type: 'subscription_charge',
+            planId: user.tier,
+            description: `PayPal Subscription: ${planConfig?.name}`
+        });
+
+        res.status(200).json({ success: true, message: 'PayPal Subscription Activated', action: 'activated' });
+
+    } catch (error) {
+        console.error("Verify PayPal Error:", error);
+        res.status(500).json({ error: 'Verification failed' });
     }
 };

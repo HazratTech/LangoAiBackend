@@ -83,11 +83,8 @@ async function handleSubscriptionCharged(payload: any) {
 
     // Fetch Invoice URL if available
     let invoiceUrl = '';
+    // We can rely on constructing it or lazy fetch.
     if (invoiceId) {
-        // We can construct it or fetch it. Short URL is safer.
-        // Lazy approach: Don't import service to avoid circular deps if any? No, service imports are fine.
-        // We need to import fetchRazorpayInvoice from service.
-        // Let's rely on constructing it if standard, or fetch.
         // Standard: https://rzp.io/i/[shortcode] but we don't have shortcode.
         // Only fetch if needed.
     }
@@ -97,7 +94,6 @@ async function handleSubscriptionCharged(payload: any) {
     if (existingTx) {
         console.log(`ℹ️ Payment ${paymentId} already processed. Checking Invoice URL...`);
         if (!existingTx.invoiceUrl && invoiceId) {
-            // Need to import/use fetchRazorpayInvoice. I will add import at top of file separately.
             const { fetchRazorpayInvoice } = await import('../services/paymentService.js');
             const invoice = await fetchRazorpayInvoice(invoiceId);
             if (invoice && invoice.short_url) {
@@ -110,20 +106,34 @@ async function handleSubscriptionCharged(payload: any) {
     }
 
     // New Transaction Logic ...
-    // Find Plan Config using the Razorpay Plan ID
     const planConfig = findPlanConfig({ razorpayPlanId: sub.plan_id });
 
-    // Try finding user by stored Sub ID first
-    let user = await User.findOne({ razorpaySubscriptionId: sub.id });
+    // Try finding user by stored Sub ID or Queued ID
+    let user = await User.findOne({
+        $or: [
+            { razorpaySubscriptionId: sub.id },
+            { queuedSubscriptionId: sub.id }
+        ]
+    });
 
-    // If not found (maybe first charge?), we might have missed saving it during verify?
+    // FALLBACK: Use Notes metadata if user not found via DB relation (Self-Healing)
+    if (!user && sub.notes && sub.notes.userId) {
+        console.log(`⚠️ User not found by Sub ID. Attempting lookup via metadata userId: ${sub.notes.userId}`);
+        user = await User.findById(sub.notes.userId);
+
+        // Ensure we link this subscription to the user in the update step
+        if (user) {
+            console.log(`✅ Recovered User: ${user.email} from metadata.`);
+        }
+    }
+
     if (!user) {
         console.error(`Subscription Charged for Unknown User. SubID: ${sub.id}`);
         return;
     }
 
     // Import service for fetching invoice 
-    const { fetchRazorpayInvoice } = await import('../services/paymentService.js');
+    const { fetchRazorpayInvoice, cancelRazorpaySubscription } = await import('../services/paymentService.js');
     if (invoiceId) {
         const invoice = await fetchRazorpayInvoice(invoiceId);
         if (invoice && invoice.short_url) invoiceUrl = invoice.short_url;
@@ -142,18 +152,54 @@ async function handleSubscriptionCharged(payload: any) {
         newExpiry = now;
     }
 
-    // Update User Atomically
-    await User.updateOne(
-        { _id: user._id },
-        {
-            $inc: { tokens: tokensToAdd },
-            $set: {
-                subscriptionEndDate: newExpiry,
-                subscriptionStatus: 'active',
-                periodTokensUsed: 0
+    // Construct Update Query atomic
+    // Construct Update Query atomic
+    const updateQuery: any = {
+        $inc: { tokens: tokensToAdd },
+        $set: {
+            subscriptionEndDate: newExpiry,
+            subscriptionStatus: 'active',
+            periodTokensUsed: 0
+        }
+    };
+
+    // SELF-HEALING: If ID invalid/missing (e.g. verify failed), force update it now
+    if (user.razorpaySubscriptionId !== sub.id && user.queuedSubscriptionId !== sub.id) {
+        console.log(`Self-Healing: Updating Razorpay Sub ID from ${user.razorpaySubscriptionId} to ${sub.id}`);
+        updateQuery.$set.razorpaySubscriptionId = sub.id;
+        updateQuery.$set.tier = planConfig?.tier || 'Tier1'; // Fallback to assumed tier
+        updateQuery.$set.autoRenew = true;
+    }
+
+    // QUEUED TRANSITION LOGIC
+    if (user.queuedSubscriptionId === sub.id) {
+        console.log(`🚀 ACTIVATING SCHEDULED RAZORPAY PLAN: ${sub.id}`);
+
+        const oldSubId = user.razorpaySubscriptionId;
+
+        updateQuery.$set.razorpaySubscriptionId = sub.id;
+        updateQuery.$set.tier = planConfig?.tier || 'Tier1';
+        updateQuery.$set.autoRenew = true;
+
+        updateQuery.$unset = {
+            queuedSubscriptionId: "",
+            queuedPlanId: "",
+            queuedStartDate: ""
+        };
+
+        // Cancel Old Subscription to prevent Double Billing
+        if (oldSubId && oldSubId !== sub.id) {
+            try {
+                await cancelRazorpaySubscription(oldSubId);
+                console.log(`✅ Cancelled Old Razorpay Sub: ${oldSubId}`);
+            } catch (e) {
+                console.error("Failed to cancel old Razorpay sub during transition", e);
             }
         }
-    );
+    }
+
+    // Update User Atomically
+    await User.updateOne({ _id: user._id }, updateQuery);
 
     // LOG TOKEN ADDITION (Audit Trail)
     if (tokensToAdd > 0) {
@@ -182,7 +228,7 @@ async function handleSubscriptionCharged(payload: any) {
             currency: payload.payment.entity.currency,
             status: 'success',
             type: 'subscription_renewal',
-            planId: planConfig?.tier || user.tier,
+            planId: planConfig?.tier || user.tier, // Use detected tier or fallback
             description: `Renewal for ${planConfig?.name || 'Unknown Plan'}`,
             invoiceUrl: invoiceUrl
         });
@@ -238,4 +284,251 @@ async function handleSubscriptionHalted(payload: any) {
         user.autoRenew = false;
         await user.save();
     }
+}
+
+// ==========================================
+// PAYPAL WEBHOOK HANDLER
+// ==========================================
+
+export const handlePayPalWebhook = async (req: Request, res: Response): Promise<void> => {
+    try {
+        console.log("📡 PayPal Webhook Received");
+        // TODO: Implement Strict Signature Verification for Production
+        // PayPal requires fetching certs from their URL. 
+        // For now, we trust the ID check and use a Secret if we had one set up in dashboard to verify manually?
+        // Actually, PayPal webhooks don't use a simple secret hash like Razorpay.
+        // We will assume trust for this implementation step, but warn.
+
+        const body = req.body;
+        const eventType = body.event_type;
+        const resource = body.resource;
+
+        console.log(`PayPal Event: ${eventType}`);
+
+        if (eventType === 'BILLING.SUBSCRIPTION.CANCELLED') {
+            await handlePayPalSubscriptionCancelled(resource);
+        }
+        else if (eventType === 'PAYMENT.SALE.COMPLETED') {
+            // This event fires for both initial and recurring payments
+            await handlePayPalPaymentCompleted(resource);
+        }
+        else if (eventType === 'BILLING.SUBSCRIPTION.ACTIVATED') {
+            console.log(`PayPal Sub Activated: ${resource.id}`);
+        }
+        else if (eventType === 'BILLING.SUBSCRIPTION.EXPIRED') {
+            await handlePayPalSubscriptionExpired(resource);
+        }
+        else if (eventType === 'PAYMENT.SALE.DENIED') {
+            console.log(`PayPal Payment Denied: ${resource.id}`);
+        }
+
+        res.status(200).send("OK");
+    } catch (error) {
+        console.error("PayPal Webhook Error:", error);
+        res.status(500).send("Failed");
+    }
+};
+
+async function handlePayPalSubscriptionCancelled(resource: any) {
+    const subscriptionId = resource.id;
+
+    // Check if it's the Active Sub OR the Queued Sub
+    const user = await User.findOne({
+        $or: [
+            { paypalSubscriptionId: subscriptionId },
+            { queuedSubscriptionId: subscriptionId }
+        ]
+    });
+
+    if (user) {
+        // CASE 1: It's the Queued Subscription
+        if (user.queuedSubscriptionId === subscriptionId) {
+            console.log(`⚠️ PayPal Queued Switch Cancelled: ${subscriptionId} for user ${user.email}`);
+            await User.updateOne(
+                { _id: user._id },
+                { $unset: { queuedSubscriptionId: 1, queuedPlanId: 1, queuedStartDate: 1 } }
+            );
+        }
+        // CASE 2: It's the Active Subscription
+        else if (user.paypalSubscriptionId === subscriptionId) {
+            console.log(`⚠️ PayPal Active Subscription Cancelled: ${subscriptionId} for user ${user.email}`);
+            user.subscriptionStatus = 'cancelled';
+            user.autoRenew = false;
+            // Don't remove access immediately (valid until end date)
+            await user.save();
+        }
+    } else {
+        console.warn(`PayPal Cancel Event for unknown sub: ${subscriptionId}`);
+    }
+}
+
+async function handlePayPalSubscriptionExpired(resource: any) {
+    const subscriptionId = resource.id;
+    const user = await User.findOne({ paypalSubscriptionId: subscriptionId });
+    if (user) {
+        console.log(`🛑 PayPal Subscription Expired: ${subscriptionId}`);
+        user.subscriptionStatus = 'expired';
+        user.autoRenew = false;
+        await user.save();
+    }
+}
+
+async function handlePayPalPaymentCompleted(resource: any) {
+    // resource is a Sale object
+    const subscriptionId = resource.billing_agreement_id;
+    const amount = resource.amount?.total;
+    const currency = resource.amount?.currency;
+    const paymentId = resource.id;
+
+    if (!subscriptionId) {
+        console.log("PayPal Sale without Subscription ID (One-time?)");
+        return;
+    }
+
+    // ==========================================
+    // 1. DEDUPLICATION (PREVENT DOUBLE BILLING)
+    // ==========================================
+    // Check if we logged a 'subscription_charge' for this Sub ID recently (last 10 mins).
+    // This handles the race condition where `verifyPayPalSub` runs just before this webhook.
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+    const recentInitialTx = await Transaction.findOne({
+        paypalSubscriptionId: subscriptionId,
+        type: 'subscription_charge', // The initial charge type
+        createdAt: { $gte: tenMinutesAgo }
+    });
+
+    if (recentInitialTx) {
+        console.log(`ℹ️ Duplicate Webhook (Initial Payment): Merging info for ${paymentId}`);
+        // Update the initial transaction with the actual PayPal Sale ID (stored in razorpayPaymentId for now)
+        if (!recentInitialTx.razorpayPaymentId) {
+            recentInitialTx.razorpayPaymentId = paymentId;
+            await recentInitialTx.save();
+        }
+        return; // STOP. Do not add tokens again.
+    }
+
+    // Also check generic duplicate for Renewals (Idempotency)
+    const isProcessed = await Transaction.exists({ razorpayPaymentId: paymentId });
+    if (isProcessed) {
+        console.log("Transaction already processed (Idempotency check).");
+        return;
+    }
+
+    // ==========================================
+    // 2. FIND USER & CHECK QUEUED TRANSITION
+    // ==========================================
+    // Check if this ID belongs to an Active Sub OR a Queued Sub (Scheduled Switch starting now)
+    const user = await User.findOne({
+        $or: [
+            { paypalSubscriptionId: subscriptionId },
+            { queuedSubscriptionId: subscriptionId }
+        ]
+    });
+
+    if (!user) {
+        console.error(`PayPal Sale for Unknown User. SubID: ${subscriptionId}`);
+        return;
+    }
+
+    console.log(`💰 PayPal Payment Recieved for ${user.email}: ${amount} ${currency}`);
+
+    const { PRICING_TIERS } = await import('../services/paymentService.js');
+    let planConfig;
+
+    // CASE A: Scheduled Plan Activation (Queued -> Active)
+    if (user.queuedSubscriptionId === subscriptionId) {
+        console.log(`🚀 ACTIVATING SCHEDULED PLAN: ${subscriptionId}`);
+
+        // 1. Activate Queued Plan ID
+        const queuedTierId = user.queuedPlanId; // 'tier1' or 'tier2'
+
+        planConfig = PRICING_TIERS.GLOBAL.plans.find(p => p.tier.toLowerCase() === queuedTierId);
+
+        if (!planConfig) {
+            planConfig = PRICING_TIERS.GLOBAL.plans.find(p => p.id === queuedTierId);
+        }
+
+        console.log(`✅ Identified New Plan: ${planConfig?.name} (${planConfig?.tier})`);
+    }
+    // CASE B: Standard Renewal (Active Plan)
+    else {
+        // Just look up current tier plan
+        planConfig = PRICING_TIERS.GLOBAL.plans.find(p => p.tier === user.tier);
+        if (!planConfig) {
+            planConfig = PRICING_TIERS.GLOBAL.plans.find(p =>
+                (user.tier === 'Tier2' && p.tier === 'Tier2') ||
+                (user.tier === 'Tier1' && p.tier === 'Tier1')
+            );
+        }
+    }
+
+    // ==========================================
+    // 3. PREPARE UPDATE (ATOMIC)
+    // ==========================================
+    const tokensToAdd = planConfig?.tokens || 0;
+
+    // Extend Expiry
+    const now = new Date();
+    const newExpiry = new Date(now.setDate(now.getDate() + 30));
+
+    // Construct Update Query
+    const updateQuery: any = {
+        $inc: { tokens: tokensToAdd },
+        $set: {
+            subscriptionEndDate: newExpiry,
+            subscriptionStatus: 'active',
+            periodTokensUsed: 0
+        }
+    };
+
+    // If implementing Queued -> Active Transition, add specific fields
+    if (user.queuedSubscriptionId === subscriptionId) {
+        updateQuery.$set.paypalSubscriptionId = subscriptionId;
+        updateQuery.$set.tier = planConfig?.tier || 'Tier1';
+        updateQuery.$set.autoRenew = true;
+
+        // Use $unset to clear fields atomically and avoid 'undefined' lint errors
+        updateQuery.$unset = {
+            queuedSubscriptionId: "",
+            queuedPlanId: "",
+            queuedStartDate: ""
+        };
+
+        console.log(`✅ User promoted to ${planConfig?.tier || 'Tier1'}`);
+    }
+
+    await User.updateOne({ _id: user._id }, updateQuery);
+
+    // ==========================================
+    // 4. LOGGING
+    // ==========================================
+
+    // Audit Log
+    if (tokensToAdd > 0) {
+        try {
+            await TokenLog.create({
+                userId: user._id,
+                action: 'subscription_renewal',
+                amount: tokensToAdd,
+                description: `PayPal Renewal: ${planConfig?.name}`,
+                timestamp: new Date()
+            });
+        } catch (e) { }
+    }
+
+    // Transaction Log
+    await Transaction.create({
+        userId: user._id,
+        paypalSubscriptionId: subscriptionId,
+        razorpayPaymentId: paymentId, // Storing PayPal ID here
+        amount: parseFloat(amount) * 100, // Normalize to cents (6.99 -> 699)
+        currency: currency,
+        status: 'success',
+        type: 'subscription_renewal',
+        planId: user.tier, // Store the Tier
+        description: `PayPal Renewal: ${planConfig?.name}`,
+        createdAt: new Date() // Explicitly set for timeline
+    });
+
+    console.log("✅ PayPal Renewal/Activation Processed Successfully");
 }

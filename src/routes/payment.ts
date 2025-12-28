@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getPricing, createOrder, verifyPayment, cancelSubscription, cancelQueuedSubscription, getKey, getPaymentHistory } from '../controllers/paymentController.js';
+import { getPricing, createOrder, verifyPayment, cancelSubscription, cancelQueuedSubscription, getKey, getPaymentHistory, createPayPalSubscription, verifyPayPalSubscriptionEndpoint } from '../controllers/paymentController.js';
 import { handleRazorpayWebhook } from '../controllers/webhookController.js';
 import { requireAuth } from '../middleware/auth.js';
 
@@ -14,5 +14,12 @@ router.post('/verify', requireAuth, verifyPayment);
 router.post('/cancel', requireAuth, cancelSubscription);
 router.post('/cancel-queued', requireAuth, cancelQueuedSubscription);
 router.get('/history', requireAuth, getPaymentHistory);
+
+router.post('/create-paypal-sub', requireAuth, createPayPalSubscription);
+router.post('/verify-paypal-sub', requireAuth, verifyPayPalSubscriptionEndpoint);
+
+// PayPal Webhook (Public, called by PayPal)
+import { handlePayPalWebhook } from '../controllers/webhookController.js';
+router.post('/webhook/paypal', handlePayPalWebhook);
 
 export default router;

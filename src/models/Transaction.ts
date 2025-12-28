@@ -5,6 +5,7 @@ export interface ITransaction extends Document {
     razorpayPaymentId: string;
     razorpayOrderId?: string;
     razorpaySubscriptionId?: string;
+    paypalSubscriptionId?: string;
     amount: number; // in smallest currency unit (e.g., paise)
     currency: string;
     status: 'success' | 'failed' | 'refunded';
@@ -18,9 +19,10 @@ export interface ITransaction extends Document {
 const TransactionSchema = new Schema<ITransaction>(
     {
         userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-        razorpayPaymentId: { type: String, required: true },
+        razorpayPaymentId: { type: String }, // Optional now
         razorpayOrderId: { type: String },
-        razorpaySubscriptionId: { type: String, index: true }, // Index for fast lookup of sub history
+        razorpaySubscriptionId: { type: String, index: true },
+        paypalSubscriptionId: { type: String, index: true },
         amount: { type: Number, required: true },
         currency: { type: String, required: true },
         status: { type: String, enum: ['success', 'failed', 'refunded'], required: true, default: 'success' },
