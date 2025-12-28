@@ -18,8 +18,31 @@ export const REGIONS = {
     ]
 };
 
-export const PRICING_TIERS = {
-    EMERGING: { // SE Asia & Africa (~$1.80 & ~$6.00)
+export interface PlanConfig {
+    id: string;
+    name: string;
+    amount: number;
+    tokens: number;
+    tier: string;
+    description: string;
+    razorpayPlanId?: string;
+    paypalPlanId?: string;
+    displayAmount?: string;
+}
+
+export interface PricingTier {
+    currency: string;
+    currencyCode: string;
+    plans: PlanConfig[];
+}
+
+export const PRICING_TIERS: {
+    INDIA: PricingTier;
+    EMERGING_USD: PricingTier;
+    GLOBAL: PricingTier;
+    APPLE_INDIA: PricingTier;
+} = {
+    INDIA: { // India Only (Razorpay INR)
         currency: 'INR',
         currencyCode: 'INR',
         plans: [
@@ -30,7 +53,7 @@ export const PRICING_TIERS = {
                 tokens: 350,
                 tier: 'Tier1',
                 description: '350 AI Interactions',
-                razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_STANDARD
+                razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_STANDARD || ''
             },
             {
                 id: 'pro',
@@ -39,31 +62,79 @@ export const PRICING_TIERS = {
                 tokens: 1500,
                 tier: 'Tier2',
                 description: '1,500 AI Interactions',
-                razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_PRO
+                razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_PRO || ''
+            },
+        ]
+    },
+    EMERGING_USD: { // South East Asia & Africa (PayPal USD)
+        currency: 'USD',
+        currencyCode: 'USD',
+        plans: [
+            {
+                id: 'standard',
+                name: 'Standard Plan',
+                amount: 199, // $1.99
+                tokens: 350,
+                tier: 'Tier1',
+                description: '350 AI Interactions',
+                paypalPlanId: process.env.PAYPAL_PLAN_EMERGING_STANDARD || ''
+            },
+            {
+                id: 'pro',
+                name: 'Pro Power Plan',
+                amount: 599, // $5.99
+                tokens: 1500,
+                tier: 'Tier2',
+                description: '1,500 AI Interactions',
+                paypalPlanId: process.env.PAYPAL_PLAN_EMERGING_PRO || ''
             },
         ]
     },
     GLOBAL: {
+        currency: 'USD',
+        currencyCode: 'USD',
+        plans: [
+            {
+                id: 'standard',
+                name: 'Global Standard',
+                amount: 699, // $6.99
+                tokens: 350,
+                tier: 'Tier1',
+                description: '350 AI Interactions',
+                paypalPlanId: process.env.PAYPAL_PLAN_GLOBAL_STANDARD || ''
+            },
+            {
+                id: 'pro',
+                name: 'Global Pro Power',
+                amount: 1299, // $12.99
+                tokens: 1500,
+                tier: 'Tier2',
+                description: '1,500 AI Interactions',
+                paypalPlanId: process.env.PAYPAL_PLAN_GLOBAL_PRO || ''
+            },
+        ]
+    },
+    APPLE_INDIA: { // Special Tier for India Apple Users
         currency: 'INR',
         currencyCode: 'INR',
         plans: [
             {
                 id: 'standard',
-                name: 'Global Standard',
-                amount: 59900,
+                name: 'Standard Plan',
+                amount: 59900, // ₹599
                 tokens: 350,
                 tier: 'Tier1',
                 description: '350 AI Interactions',
-                razorpayPlanId: process.env.RAZORPAY_PLAN_GLOBAL_STANDARD
+                razorpayPlanId: process.env.RAZORPAY_PLAN_APPLE_STANDARD || ''
             },
             {
                 id: 'pro',
                 name: 'Pro Power Plan',
-                amount: 129900,
+                amount: 129900, // ₹1299
                 tokens: 1500,
                 tier: 'Tier2',
                 description: '1,500 AI Interactions',
-                razorpayPlanId: process.env.RAZORPAY_PLAN_GLOBAL_PRO
+                razorpayPlanId: process.env.RAZORPAY_PLAN_APPLE_PRO || ''
             },
         ]
     }
@@ -71,6 +142,7 @@ export const PRICING_TIERS = {
 
 export const detectCountry = (ip: string): string => {
     // Localhost handling - Default to IN for development as requested
+    // TEMPORARY: Switched to US to test Global Flow
     if (ip === '::1' || ip === '127.0.0.1' || ip.startsWith('192.168.') || ip.startsWith('10.')) return 'IN';
 
     const geo = geoip.lookup(ip);
@@ -79,39 +151,25 @@ export const detectCountry = (ip: string): string => {
 
 export const getPricingForCountry = (countryCode: string, isApple: boolean = false) => {
     let tier = PRICING_TIERS.GLOBAL;
-    let isEmerging = false;
+    let isIndia = countryCode === 'IN';
+    let isEmerging = REGIONS.EMERGING_MARKETS.includes(countryCode);
 
-    if (REGIONS.EMERGING_MARKETS.includes(countryCode)) {
-        tier = PRICING_TIERS.EMERGING;
-        isEmerging = true;
+    if (isIndia) {
+        tier = isApple ? PRICING_TIERS.APPLE_INDIA : PRICING_TIERS.INDIA;
+    } else if (isEmerging) {
+        // SEA / Africa -> EMERGING_USD
+        tier = PRICING_TIERS.EMERGING_USD;
     }
 
     // Clone plans deeply to avoid mutation issues
     let plans = tier.plans.map(p => ({ ...p }));
 
-    // OS-based Pricing: Apple Users in Emerging Markets pay Global Rate (Automatic now)
-    if (isEmerging && isApple) {
-        // Force switch to GLOBAL Tier properties
-        tier = PRICING_TIERS.GLOBAL;
-        plans = tier.plans.map(p => ({ ...p }));
-        // No need to manually map amounts, Global Tier is already 599/1299 INR
-    }
-
-    // Display Logic: Convert to USD for Global, Keep INR for Emerging
-    // Fixed Exchange Rate Assumption: 1 USD = 83.5 INR
-    const EXCHANGE_RATE = 83.5;
-    const symbol = isEmerging ? '₹' : '$';
+    // Determine Symbol
+    // If India -> ₹, Else -> $ (Global & Emerging USD both use USD)
+    const symbol = tier.currency === 'INR' ? '₹' : '$';
 
     const formattedPlans = plans.map(p => {
-        let displayAmount = (p.amount / 100).toFixed(2); // Default INR
-
-        if (!isEmerging) {
-            // Convert INR to USD for Global Display
-            const valInInr = p.amount / 100;
-            const valInUsd = valInInr / EXCHANGE_RATE;
-            displayAmount = valInUsd.toFixed(2);
-        }
-
+        let displayAmount = (p.amount / 100).toFixed(2);
         return {
             ...p,
             displayAmount: displayAmount
@@ -119,7 +177,7 @@ export const getPricingForCountry = (countryCode: string, isApple: boolean = fal
     });
 
     return {
-        region: isEmerging ? 'Southeast Asia & Africa' : 'Global',
+        region: isIndia ? 'India' : (isEmerging ? 'Southeast Asia & Africa' : 'Global'),
         code: countryCode,
         currency: tier.currency,
         symbol: symbol,
@@ -127,16 +185,21 @@ export const getPricingForCountry = (countryCode: string, isApple: boolean = fal
     };
 };
 
-// Helper: Find Plan Config by ID + Amount (for Checkout) or RazorpayID (for Webhook)
-export const findPlanConfig = (criteria: { planId?: string, amount?: number, razorpayPlanId?: string }) => {
+export const findPlanConfig = (criteria: { planId?: string, amount?: number, razorpayPlanId?: string, paypalPlanId?: string }) => {
     // Collect all possible variants
     const allVariants = [
-        ...PRICING_TIERS.EMERGING.plans,
-        ...PRICING_TIERS.GLOBAL.plans
+        ...PRICING_TIERS.INDIA.plans,
+        ...PRICING_TIERS.EMERGING_USD.plans,
+        ...PRICING_TIERS.GLOBAL.plans,
+        ...PRICING_TIERS.APPLE_INDIA.plans
     ];
 
     if (criteria.razorpayPlanId) {
         return allVariants.find(p => p.razorpayPlanId === criteria.razorpayPlanId);
+    }
+
+    if (criteria.paypalPlanId) {
+        return allVariants.find(p => p.paypalPlanId === criteria.paypalPlanId);
     }
 
     if (criteria.planId) {
@@ -210,7 +273,13 @@ export const cancelRazorpaySubscription = async (subscriptionId: string) => {
         // @ts-ignore - Types might be missing for cancel on specific instance? No, SDK supports it.
         const result = await razorpay.subscriptions.cancel(subscriptionId, false);
         return result;
-    } catch (error) {
+    } catch (error: any) {
+        // Suppress "Already Cancelled" error
+        if (error?.error?.description?.includes('cancelled status')) {
+            console.log(`ℹ️ Subscription ${subscriptionId} was already cancelled.`);
+            return { status: 'cancelled' };
+        }
+
         console.error("Razorpay Sub Cancel Error:", error);
         throw error;
     }

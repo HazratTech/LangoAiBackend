@@ -15,6 +15,11 @@ export interface IUser extends Document {
     // Subscription Tracking
     razorpaySubscriptionId?: string;
     razorpayPlanId?: string;
+    // PayPal / Unified
+    paypalSubscriptionId?: string;
+    paypalPlanId?: string;
+    subscriptionProvider: 'razorpay' | 'paypal';
+
     subscriptionStatus?: 'active' | 'cancelled' | 'expired' | 'past_due';
 
     // Usage Tracking (For Refunds)
@@ -80,6 +85,11 @@ const UserSchema = new Schema<IUser>(
         // Subscription Tracking (New)
         razorpaySubscriptionId: { type: String },
         razorpayPlanId: { type: String },
+        // Unified Payment Provider Config
+        paypalSubscriptionId: { type: String, sparse: true },
+        paypalPlanId: { type: String },
+        subscriptionProvider: { type: String, enum: ['razorpay', 'paypal'], default: 'razorpay' },
+
         subscriptionStatus: { type: String, enum: ['active', 'cancelled', 'expired', 'past_due'], default: 'expired' },
 
         // Usage Tracking (Reset on Renewal)
