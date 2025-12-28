@@ -438,8 +438,11 @@ export const cancelQueuedSubscription = async (req: AuthRequest, res: Response):
 };
 
 export const getKey = async (req: Request, res: Response): Promise<void> => {
-    // Return Public Key ID for Client Fallback
-    res.status(200).json({ keyId: process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID });
+    // Return Public Keys for Client Fallback (Runtime Config)
+    res.status(200).json({
+        keyId: process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID,
+        paypalClientId: process.env.PAYPAL_CLIENT_ID || process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID
+    });
 };
 
 export const getPaymentHistory = async (req: AuthRequest, res: Response): Promise<void> => {
