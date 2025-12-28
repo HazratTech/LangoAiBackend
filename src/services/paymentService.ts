@@ -142,8 +142,9 @@ export const PRICING_TIERS: {
 
 export const detectCountry = (ip: string): string => {
     // Localhost handling - Default to IN for development as requested
+    // Localhost handling - Default to IN for development as requested
     if (process.env.NODE_ENV !== 'production' && (ip === '::1' || ip === '127.0.0.1' || ip.startsWith('192.168.') || ip.startsWith('10.'))) {
-        return 'IN';
+        return 'US';
     }
 
     const geo = geoip.lookup(ip);
