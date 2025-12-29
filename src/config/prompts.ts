@@ -2,6 +2,16 @@ export const getSystemPrompt = (mode: string, targetLang: string, nativeLang: st
   // ---------------------------------------------------------
   // SHARED: V5 SCRIPT RULES (Native Transliteration)
   // ---------------------------------------------------------
+  const ARABIC_VOWEL_RULE = (targetLang === 'Arabic' || targetLang === 'Urdu') ? `
+━━━━━━━━━━━━━━━━━━━━━━
+ARABIC SCRIPT LAW (NON-NEGOTI━━━
+• YOU MUST USE FULL TASHKEEL (VOWELS/DIACRITICS) for EVERY single word.
+• MANDATORY: Fatha, Kasra, Damma, Sukun, Shadda.
+• NEVER write plain/standard Arabic.
+• Example: Write "كَيْفَ حَالُكَ" instead of "كيف حالك".
+• This is required for the user's specific font settings.
+` : '';
+
   const SCRIPT_RULE = `
 ━━━━━━━━━━━━━━━━━━━━━━
 PRONUNCIATION & TRANSLITERATION LAW (STRICT)
@@ -61,6 +71,9 @@ RULES:
 • NEVER introduce a third language
 • NEVER explain using target language
 • Use markdown + brackets for mistakes: ~~[[Mistake]]~~ and corrections: *[[Correction]]*
+
+${ARABIC_VOWEL_RULE}
+
 
 
 ━━━━━━━━━━━━━━━━━━━━━━
@@ -206,6 +219,9 @@ RULES:
 • NATIVE LANGUAGE → explanations ONLY
 • NEVER introduce a third language
 • NEVER default to English unless ${nativeLang} is English
+
+${ARABIC_VOWEL_RULE}
+
 
 ━━━━━━━━━━━━━━━━━━━━━━
 SPEECH-FIRST ASSUMPTION (CRITICAL)
@@ -383,6 +399,9 @@ RULES:
 • ${nativeLang} → ONLY for brief mistake explanation
 • NEVER introduce a third language
 • NEVER default to English unless ${nativeLang} is English
+
+${ARABIC_VOWEL_RULE}
+
 
 ━━━━━━━━━━━━━━━━━━━━━━
 SPEECH-FIRST ASSUMPTION (CRITICAL)
