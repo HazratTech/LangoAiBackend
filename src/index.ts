@@ -4,6 +4,8 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import dotenv from 'dotenv';
 import connectDB from './config/db.js';
+import { apiReference } from '@scalar/express-api-reference';
+import swaggerOutput from './docs/swagger_output.json' with { type: "json" };
 
 dotenv.config();
 
@@ -68,7 +70,16 @@ app.use(cors({
 // Enforce Origin Check (Blocks Postman/Curl spoofing if they send wrong origin)
 app.use(enforceOrigin);
 
-app.use(helmet());
+app.use(helmet({
+    contentSecurityPolicy: {
+        directives: {
+            ...helmet.contentSecurityPolicy.getDefaultDirectives(),
+            "script-src": ["'self'", "'unsafe-inline'", "cdn.redoc.ly", "unpkg.com", "cdn.jsdelivr.net", "fastly.jsdelivr.net"],
+            "img-src": ["'self'", "data:", "cdn.redoc.ly", "fastly.jsdelivr.net"],
+            "style-src": ["'self'", "'unsafe-inline'", "fonts.googleapis.com", "cdn.jsdelivr.net", "fastly.jsdelivr.net"]
+        }
+    }
+}));
 app.use(morgan('dev'));
 app.use(express.json());
 
@@ -105,6 +116,26 @@ app.use('/api/alphabet', apiLimiter, alphabetRoutes);
 app.use('/api/audio', apiLimiter, audioRoutes);
 app.use('/api/vocabulary', apiLimiter, vocabularyRoutes);
 app.use('/api/voice', apiLimiter, voiceRoutes);
+
+// Documentation
+
+// 1. Serve the OpenAPI Spec (JSON)
+app.get('/api/docs/json', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.send(swaggerOutput);
+});
+
+// 2. Serve the Scalar API Reference (Modern UI)
+
+app.use('/api/docs', apiReference({
+    spec: {
+        content: swaggerOutput,
+    },
+    theme: 'purple',
+    darkMode: true,
+    layout: 'modern',
+    hideDownloadButton: true,
+} as any));
 
 app.get('/', (req: Request, res: Response) => {
     res.send('AI Language Learning Platform API');

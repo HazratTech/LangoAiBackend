@@ -11,6 +11,26 @@ interface MulterRequest extends Request {
 }
 
 export const transcribeAudio = async (req: Request, res: Response): Promise<void> => {
+    /* 
+       #swagger.summary = 'Transcribe Audio (Whisper)'
+       #swagger.description = 'Upload an audio file (webm/mp3) to transcribe it to text.'
+       #swagger.consumes = ['multipart/form-data']
+       #swagger.parameters['file'] = {
+           in: 'formData',
+           type: 'file',
+           required: true,
+           description: 'Audio file to transcribe'
+       }
+       #swagger.parameters['language'] = {
+           in: 'formData',
+           type: 'string',
+           description: 'Target language hint (optional)'
+       }
+       #swagger.responses[200] = {
+           description: "Transcription successful",
+           schema: { text: "Hola, ¿cómo estás?" }
+       }
+    */
     let filePath = '';
     const start = Date.now();
     try {

@@ -35,6 +35,20 @@ const calculateTotalXP = (user: any): number => {
 };
 
 export const getUserStats = async (req: Request, res: Response): Promise<void> => {
+    /* 
+       #swagger.summary = 'Get User Stats'
+       #swagger.description = 'Returns user dashboard stats including token balance, XP, and streak.'
+       #swagger.responses[200] = {
+           description: "User stats retrieved",
+           schema: {
+               tokenBalance: 450,
+               xp: 1200,
+               streak: 5,
+               tier: "Free",
+               languageProgress: { Spanish: 15, French: 2 }
+           }
+       }
+    */
     try {
         // @ts-ignore
         const userId = req.auth.userId;
@@ -120,6 +134,19 @@ export const getLeaderboard = async (req: Request, res: Response): Promise<void>
 };
 
 export const updateProfile = async (req: Request, res: Response): Promise<void> => {
+    /* 
+       #swagger.summary = 'Update User Profile'
+       #swagger.requestBody = {
+           required: true,
+           schema: {
+               displayName: "John Doe",
+               targetLanguage: "Spanish",
+               nativeLanguage: "English",
+               preferences: { dailyGoal: 15 }
+           }
+       }
+       #swagger.responses[200] = { description: "Profile updated successfully" }
+    */
     try {
         // @ts-ignore
         const userId = req.auth.userId;

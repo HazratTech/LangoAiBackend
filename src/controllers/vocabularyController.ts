@@ -6,6 +6,16 @@ import WordProgress from '../models/WordProgress.js';
 import { getLanguageConfig, LANGUAGES } from '../config/languages.js';
 
 export const getVocabulary = async (req: Request, res: Response): Promise<void> => {
+    /* 
+       #swagger.summary = 'Get Vocabulary List'
+       #swagger.description = 'Fetch vocabulary items filtered by language and difficulty.'
+       #swagger.parameters['language'] = { in: 'query', description: 'Target Language', required: true }
+       #swagger.parameters['difficulty'] = { in: 'query', description: 'Difficulty Level', type: 'string' }
+       #swagger.responses[200] = {
+           description: "List of vocabulary items",
+           schema: [{ word: "Gato", translation: "Cat", difficulty: "beginner" }]
+       }
+    */
     try {
         const { language, difficulty } = req.query;
         // @ts-ignore
@@ -72,6 +82,14 @@ export const getVocabulary = async (req: Request, res: Response): Promise<void> 
 };
 
 export const getDueReviews = async (req: Request, res: Response): Promise<void> => {
+    /* 
+       #swagger.summary = 'Get Due Reviews (SRS)'
+       #swagger.description = 'Get vocabulary items due for Spaced Repetition review.'
+       #swagger.responses[200] = {
+           description: "List of due items",
+           schema: [{ word: "Hola", nextReviewDate: "2023-10-10" }]
+       }
+    */
     try {
         const { language } = req.query;
         // @ts-ignore
@@ -103,6 +121,19 @@ export const getDueReviews = async (req: Request, res: Response): Promise<void> 
 };
 
 export const submitReview = async (req: Request, res: Response): Promise<void> => {
+    /* 
+       #swagger.summary = 'Submit SRS Review'
+       #swagger.description = 'Submit a review result (again/hard/good/easy) to update the SRS schedule.'
+       #swagger.requestBody = {
+           required: true,
+           content: {
+               "application/json": {
+                   schema: { $ref: "#/components/schemas/SubmitReviewRequest" }
+               }
+           }
+       }
+       #swagger.responses[200] = { description: "Review logged successfully" }
+    */
     try {
         const { wordId, quality } = req.body; // quality: 'again' | 'hard' | 'good' | 'easy'
         // @ts-ignore

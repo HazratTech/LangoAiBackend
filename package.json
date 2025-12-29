@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
+    "swagger": "ts-node src/docs/autogen.ts",
     "start": "node dist/index.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
@@ -17,10 +18,13 @@
     "@clerk/clerk-sdk-node": "^4.13.23",
     "@clerk/express": "^1.7.58",
     "@google/generative-ai": "^0.24.1",
+    "@scalar/express-api-reference": "^0.8.30",
     "@sentry/node": "^10.32.1",
     "@sentry/profiling-node": "^10.32.1",
     "@types/multer": "^2.0.0",
     "@types/node-fetch": "^2.6.13",
+    "@types/swagger-ui-express": "^4.1.8",
+    "@types/yamljs": "^0.2.34",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.2.1",
@@ -32,7 +36,9 @@
     "multer": "^2.0.2",
     "node-fetch": "^2.7.0",
     "openai": "^6.10.0",
-    "razorpay": "^2.9.6"
+    "razorpay": "^2.9.6",
+    "swagger-ui-express": "^5.0.1",
+    "yamljs": "^0.3.0"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
@@ -42,6 +48,7 @@
     "@types/morgan": "^1.9.10",
     "@types/node": "^25.0.0",
     "nodemon": "^3.1.11",
+    "swagger-autogen": "^2.23.7",
     "ts-node": "^10.9.2",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"

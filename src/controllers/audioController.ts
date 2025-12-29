@@ -47,6 +47,26 @@ function sanitizeForTTS(text: string, language: string): string {
 }
 
 export const generateSpeech = async (req: Request, res: Response): Promise<void> => {
+    /* 
+       #swagger.summary = 'Generate Text-to-Speech'
+       #swagger.description = 'Converts text to audio using ElevenLabs (Pro) or OpenAI (Standard).'
+       #swagger.requestBody = {
+           required: true,
+           content: {
+               "application/json": {
+                   schema: { $ref: "#/components/schemas/GenerateSpeechRequest" }
+               }
+           }
+       }
+       #swagger.responses[200] = {
+           description: "Audio Stream (MPEG)",
+           content: {
+               "audio/mpeg": {
+                   schema: { type: "string", format: "binary" }
+               }
+           }
+       }
+    */
     try {
         let { text, language } = req.body;
         // @ts-ignore

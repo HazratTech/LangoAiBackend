@@ -39,6 +39,27 @@ export const getPricing = async (req: Request, res: Response): Promise<void> => 
 };
 
 export const createOrder = async (req: Request, res: Response): Promise<void> => {
+    /* 
+       #swagger.summary = 'Create Payment Order'
+       #swagger.description = 'Creates a Razorpay order or subscription for the specified plan.'
+       #swagger.requestBody = {
+           required: true,
+           content: {
+               "application/json": {
+                   schema: { $ref: "#/components/schemas/CreateOrderRequest" }
+               }
+           }
+       }
+       #swagger.responses[200] = {
+           description: "Order created successfully",
+           schema: {
+               id: "order_Kzy...",
+               amount: 49900,
+               currency: "INR",
+               isSubscription: false
+           }
+       }
+    */
     console.log("💰 createOrder Hit!");
     try {
         const { planId, amount, currency } = req.body;
@@ -149,6 +170,19 @@ export const createOrder = async (req: Request, res: Response): Promise<void> =>
 };
 
 export const verifyPayment = async (req: AuthRequest, res: Response): Promise<void> => {
+    /* 
+       #swagger.summary = 'Verify Payment Signature'
+       #swagger.description = 'Verifies Razorpay signature and activates user plan/tokens.'
+       #swagger.requestBody = {
+           required: true,
+           content: {
+               "application/json": {
+                   schema: { $ref: "#/components/schemas/VerifyPaymentRequest" }
+               }
+           }
+       }
+       #swagger.responses[200] = { description: "Payment verified and processed" }
+    */
     try {
         const {
             razorpay_order_id,

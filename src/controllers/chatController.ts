@@ -10,6 +10,44 @@ import { getLanguageConfig } from '../config/languages.js';
 import { processLLMOutput } from '../utils/textValidator.js';
 
 export const chatWithAI = async (req: Request, res: Response): Promise<void> => {
+    /* 
+       #swagger.summary = 'Send a message to the AI'
+       #swagger.description = 'Main chat endpoint. Handles conversation logic, token deduction, and AI response generation.'
+       #swagger.requestBody = {
+           required: true,
+           content: {
+               "application/json": {
+                   schema: {
+                       $ref: "#/components/schemas/ChatRequest"
+                   },
+                   examples: {
+                       "Practice Mode": {
+                            value: {
+                                message: "Hola, ¿cómo estás?",
+                                language: "Spanish",
+                                nativeLanguage: "English",
+                                mode: "PRACTICE"
+                            }
+                       }
+                   }
+               }
+           }
+       }
+       #swagger.responses[200] = {
+           description: "AI Response successfully generated",
+           content: {
+               "application/json": {
+                   schema: {
+                       $ref: "#/components/schemas/ChatResponse"
+                   }
+               }
+           }
+       }
+       #swagger.responses[402] = {
+           description: "Insufficient Tokens",
+           schema: { error: "Payment Required: Insufficient tokens", code: "INSUFFICIENT_TOKENS" }
+       }
+    */
     try {
         const { message, language, nativeLanguage, mode = 'PRACTICE' } = req.body;
         // @ts-ignore
