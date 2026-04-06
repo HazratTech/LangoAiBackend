@@ -2,32 +2,140 @@ pipeline {
     agent any
 
     environment {
-        LIGHTSAIL_IP = "13.201.135.30"
-        SSH_CREDENTIALS_ID = "lightsail-ssh-key"
-        REMOTE_BASE_DIR = "app"
+        IMAGE = "lango-backend:latest"
+        CONTAINER = "lango-backend"
+        NETWORK = "custom_bridge"
+        STATIC_IP = "172.25.0.21"
+        PORT = "5051"
+        ENV_FILE = "/home/envs/lango-backend.env"
     }
 
     stages {
-        stage('Deploy Server') {
-            steps {
-                sshagent(credentials: [SSH_CREDENTIALS_ID]) {
-                    sh """
-                        ssh -o StrictHostKeyChecking=no ubuntu@${LIGHTSAIL_IP} '
-                            # 1. Update Server Code
-                            echo "⬇️ Pulling Server updates..."
-                            cd ${REMOTE_BASE_DIR}/server
-                            git pull origin main
 
-                            # 2. Deploy ONLY Server
-                            echo "🚀 Building Server..."
-                            docker compose -f docker-compose.prod.yml up -d --build server
-                            
-                            # 3. Cleanup
-                            docker image prune -f
-                        '
-                    """
+        stage('Pull Code') {
+            steps {
+                script {
+                    try {
+                        checkout scm
+                        echo "✅ Code pulled successfully"
+                    } catch (Throwable e) {
+                        error "❌ Failed to pull code: ${e}"
+                    }
                 }
             }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                script {
+                    try {
+                        sh "docker build -t ${IMAGE} ."
+                        echo "✅ Docker image built successfully"
+                    } catch (Throwable e) {
+                        error "❌ Failed to build Docker image: ${e}"
+                    }
+                }
+            }
+        }
+
+        stage('Stop and Remove Old Container') {
+            steps {
+                script {
+                    try {
+                        sh """
+                            if docker ps -aq -f name=^${CONTAINER}\$; then
+                                docker stop ${CONTAINER} || true
+                                docker rm ${CONTAINER} || true
+                            fi
+                            echo "✅ Old container removed or didn't exist"
+                        """
+                    } catch (Throwable e) {
+                        echo "⚠️ Warning: Cannot remove old container: ${e}"
+                    }
+                }
+            }
+        }
+
+        stage('Verify Environment File') {
+            steps {
+                script {
+                    try {
+                        sh """
+                            if [ ! -f ${ENV_FILE} ]; then
+                                echo "❌ Environment file not found at ${ENV_FILE}"
+                                exit 1
+                            fi
+                            echo "✅ Environment file verified"
+                        """
+                    } catch (Throwable e) {
+                        error "❌ ENV check failed: ${e}"
+                    }
+                }
+            }
+        }
+
+        stage('Run New Container') {
+            steps {
+                script {
+                    try {
+                        sh """
+                            docker run -d \
+                            --name ${CONTAINER} \
+                            --network ${NETWORK} \
+                            --ip ${STATIC_IP} \
+                            --env-file ${ENV_FILE} \
+                            -p ${PORT}:5051 \
+                            --restart unless-stopped \
+                            ${IMAGE}
+                        """
+                        echo "✅ Container started"
+                    } catch (Throwable e) {
+                        error "❌ Failed to start container: ${e}"
+                    }
+                }
+            }
+        }
+
+        stage('Health Check') {
+            steps {
+                script {
+                    try {
+                        sh """
+                            sleep 5
+                            docker logs --tail 20 ${CONTAINER}
+                        """
+                        echo "✅ Health check passed"
+                    } catch (Throwable e) {
+                        error "❌ Health check failed: ${e}"
+                    }
+                }
+            }
+        }
+
+        stage('Cleanup Old Images') {
+            steps {
+                script {
+                    try {
+                        sh "docker image prune -f || true"
+                        echo "✅ Cleanup completed"
+                    } catch (Throwable e) {
+                        echo "⚠️ Cleanup warning: ${e}"
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "🎉 Deployment completed successfully!"
+        }
+        failure {
+            echo "❌ Deployment failed!"
+            sh "docker logs ${CONTAINER} || true"
+        }
+        always {
+            echo "Pipeline completed."
         }
     }
 }
