@@ -96,6 +96,7 @@ export const getUserStats = async (req: Request, res: Response): Promise<void> =
             autoRenew: user.autoRenew,
             referralCode: user.referralCode,
             referralCount: user.referralCount,
+            referredBy: user.referredBy,
             dailyAdCount: user.dailyAdCount,
             onboardingCompleted: user.onboardingCompleted,
             isPublic: user.isPublic,
@@ -216,7 +217,7 @@ export const claimDailyTokens = async (req: Request, res: Response): Promise<voi
         }
 
         // Add Tokens & Update Claim Time LOCALLY first
-        const REWARD_AMOUNT = 5;
+        const REWARD_AMOUNT = 3;
         user.tokens = (user.tokens || 0) + REWARD_AMOUNT;
         user.lastDailyClaim = now;
 
@@ -266,14 +267,14 @@ export const adReward = async (req: Request, res: Response): Promise<void> => {
             user.dailyAdCount = 0;
         }
 
-        // Monitization Rule: Max 5 Ads per day
-        if ((user.dailyAdCount || 0) >= 5) {
-            res.status(400).json({ error: 'Daily ad limit reached (5/5)' });
+        // Monitization Rule: Max 2 Ads per day
+        if ((user.dailyAdCount || 0) >= 2) {
+            res.status(400).json({ error: 'Daily ad limit reached (2/2)' });
             return;
         }
 
-        // Monitization Rule: 10 Gems per ad
-        await addTokens(user.googleId as string, 10, 'ad_reward');
+        // Monitization Rule: 3 Gems per ad
+        await addTokens(user.googleId as string, 3, 'ad_reward');
 
         // Update tracking
         user.dailyAdCount = (user.dailyAdCount || 0) + 1;
@@ -282,7 +283,7 @@ export const adReward = async (req: Request, res: Response): Promise<void> => {
 
         res.status(200).json({
             success: true,
-            message: 'Ad reward claimed! +10 Gems',
+            message: 'Ad reward claimed! +3 Gems',
             tokens: user.tokens, // Updated balance
             dailyAdCount: user.dailyAdCount
         });

@@ -1,5 +1,13 @@
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
+import dns from 'dns';
+
+// Force IPv4 first DNS lookup to prevent Node 26+ SRV lookup timeouts on macOS/ISPs
+try {
+    dns.setDefaultResultOrder('ipv4first');
+} catch (e) {
+    // Ignore if not supported in older Node
+}
 
 dotenv.config();
 
@@ -21,8 +29,15 @@ const connectDB = async (): Promise<void> => {
             }
         }
 
-        const conn = await mongoose.connect(process.env.MONGO_URI || '', {
-            dbName: dbName
+        const mongoUri = process.env.MONGO_URI || '';
+        if (!mongoUri) {
+            throw new Error("MONGO_URI is missing in server/.env file!");
+        }
+
+        const conn = await mongoose.connect(mongoUri, {
+            dbName: dbName,
+            serverSelectionTimeoutMS: 5000,
+            family: 4 // Use IPv4 for Atlas connection
         });
 
         console.log(`MongoDB Connected: ${conn.connection.host}`);

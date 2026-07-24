@@ -42,34 +42,13 @@ export function assertNoRoman(text: string, nativeLang: LanguageConfig) {
  * Replaces the prompt's responsibility to wrap.
  */
 export function wrapTargetText(text: string, lang: LanguageConfig): string {
-    if (!lang.scriptRegex) return text;
+    if (!text) return '';
+    // If text already has [[ ]] brackets or lang has no scriptRegex, return text intact
+    if (!lang.scriptRegex || text.includes('[[')) return text;
 
-    // Create a global version of the regex to find all matches
-    const regex = new RegExp(lang.scriptRegex.source, 'gu');
-
-    // We want to wrap CONTIGUOUS blocks.
-    // The current scriptRegex (e.g. /[\u3040-\u309F]/) matches individual characters.
-    // We need to form a block regex like: /([\u3040-\u309F]+)/gu
-    // But regex source might be complex range. 
-
-    // Robust approach: 
-    // 1. Replace all existing [[ ]] to avoid double wrapping? 
-    //    Actually, better to strip existing brackets if we are assuming "Law" mode.
-    //    Or we can be additive.
-    //    User approach: "Auto-wrap". 
-    //    Let's handle the raw text. If AI outputs [[...]], we should probably respect it OR strip and re-wrap.
-    //    Let's strip first for 100% consistency.
-
-    const raw = text.replace(/\[\[/g, '').replace(/\]\]/g, '');
-
-    // 2. Wrap sequences of matching characters.
-    // We construct a new regex: (scriptRegex)+ 
-    // but scriptRegex is usually a character class like [...].
-    // So we can do: new RegExp(`(${lang.scriptRegex.source})+`, 'gu');
-
+    // Wrap unwrapped contiguous target script blocks
     const blockRegex = new RegExp(`(${lang.scriptRegex.source}+)`, 'gu');
-
-    return raw.replace(blockRegex, '[[$1]]');
+    return text.replace(blockRegex, '[[$1]]');
 }
 
 /**

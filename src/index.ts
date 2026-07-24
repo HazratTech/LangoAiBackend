@@ -17,12 +17,23 @@ if (!process.env.GROK_API_KEY) {
 
 // Sentry Imports
 import * as Sentry from "@sentry/node";
-import { nodeProfilingIntegration } from "@sentry/profiling-node";
+
+// Safe Profiling Integration (Prevents crash on unsupported Node binaries)
+let profilingIntegrations: any[] = [];
+try {
+    // @ts-ignore
+    const profilingModule = require("@sentry/profiling-node");
+    if (profilingModule?.nodeProfilingIntegration) {
+        profilingIntegrations = [profilingModule.nodeProfilingIntegration()];
+    }
+} catch (e) {
+    console.warn("⚠️ Sentry Profiling native addon unavailable for this Node environment. Tracing remains active.");
+}
 
 // Initialize Sentry
 Sentry.init({
     dsn: process.env.SENTRY_DSN || "",
-    integrations: [nodeProfilingIntegration()],
+    integrations: profilingIntegrations,
     tracesSampleRate: 1.0,
     profilesSampleRate: 1.0,
 });

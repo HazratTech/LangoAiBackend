@@ -144,21 +144,18 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
             willGenerateParams = { provider: 'OpenAI' };
         }
 
-        // Only Deduct if we are actually going to generate paid audio
+        // Only calculate deduction params upfront (Pre-flight check)
+        let pendingDeduction = 0;
+        let providerName = '';
+
         if (willGenerateParams) {
             const estimatedCost = (costPerThousand * thousands) * markup;
-            // Round to 4 decimals
-            const finalDeduction = Math.ceil(estimatedCost * 10000) / 10000;
+            pendingDeduction = Math.ceil(estimatedCost * 10000) / 10000;
+            providerName = willGenerateParams.provider;
 
-            if (finalDeduction > 0) {
-                if ((user?.tokens || 0) < finalDeduction) {
-                    res.status(402).json({ error: 'Insufficient tokens for Audio', required: finalDeduction });
-                    return;
-                }
-
-                // Deduct NOW
-                await deductTokens(userId, finalDeduction, `tts_gen_${willGenerateParams.provider}_${charCount}chars`);
-                console.log(`💰 Deducted ${finalDeduction} tokens for ${charCount} chars TTS (${willGenerateParams.provider}).`);
+            if (pendingDeduction > 0 && (user?.tokens || 0) < pendingDeduction) {
+                res.status(402).json({ error: 'Insufficient tokens for Audio', required: pendingDeduction });
+                return;
             }
         }
 
@@ -194,6 +191,12 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
                     // Cache it
                     await AudioCache.create({ text, language, voice: openaiVoice, audioData: buffer });
 
+                    // Deduct tokens ONLY after successful generation
+                    if (pendingDeduction > 0) {
+                        await deductTokens(userId, pendingDeduction, `tts_gen_${providerName}_${charCount}chars`);
+                        console.log(`💰 Deducted ${pendingDeduction} tokens for ${charCount} chars TTS (${providerName}).`);
+                    }
+
                     res.set('Content-Type', 'audio/mpeg');
                     res.send(buffer);
                     return;
@@ -208,48 +211,92 @@ export const generateSpeech = async (req: Request, res: Response): Promise<void>
             return;
         }
 
-        // --- 5. GENERATION (PRO ONLY) ---
+        // --- 5. GENERATION (PRO ONLY WITH OPENAI FALLBACK) ---
         const keys = (process.env.ELEVENLABS_API_KEY || '').split(',').map(k => k.trim()).filter(k => k);
-        if (keys.length === 0) throw new Error("ELEVENLABS_API_KEY_MISSING");
 
-        let attempts = 0;
         let success = false;
 
-        while (attempts < keys.length) {
-            const currentKey = keys[activeKeyIndex];
-            if (!currentKey) { activeKeyIndex = 0; continue; }
+        if (keys.length > 0) {
+            let attempts = 0;
+            while (attempts < keys.length) {
+                const currentKey = keys[activeKeyIndex];
+                if (!currentKey) { activeKeyIndex = 0; continue; }
 
-            console.log(`💎 Generating (ElevenLabs) | Voice: ${voiceId} | KeyIndex: ${activeKeyIndex} | Attempt: ${attempts + 1}`);
+                console.log(`💎 Generating (ElevenLabs) | Voice: ${voiceId} | KeyIndex: ${activeKeyIndex} | Attempt: ${attempts + 1}`);
 
-            const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'xi-api-key': currentKey },
-                body: JSON.stringify({
-                    text: text,
-                    model_id: modelId,
-                    voice_settings: { stability: 0.5, similarity_boost: 0.75 }
-                })
-            });
+                try {
+                    const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'xi-api-key': currentKey },
+                        body: JSON.stringify({
+                            text: text,
+                            model_id: modelId,
+                            voice_settings: { stability: 0.5, similarity_boost: 0.75 }
+                        })
+                    });
 
-            if (response.status === 401 || response.status === 429) {
-                console.warn(`⚠️ ElevenLabs Key limited (${response.status}). Switching...`);
-                activeKeyIndex = (activeKeyIndex + 1) % keys.length;
-                attempts++;
-                continue;
+                    if (response.status === 401 || response.status === 429) {
+                        console.warn(`⚠️ ElevenLabs Key limited (${response.status}). Switching...`);
+                        activeKeyIndex = (activeKeyIndex + 1) % keys.length;
+                        attempts++;
+                        continue;
+                    }
+
+                    if (!response.ok) {
+                        const errDetails = await response.text();
+                        console.error(`❌ ElevenLabs API Error (${response.status}):`, errDetails);
+                        activeKeyIndex = (activeKeyIndex + 1) % keys.length;
+                        attempts++;
+                        continue;
+                    }
+
+                    const buff = Buffer.from(await response.arrayBuffer());
+                    await AudioCache.create({ text, language, voice: voiceId, audioData: buff });
+
+                    // Deduct tokens ONLY after successful generation
+                    if (pendingDeduction > 0) {
+                        await deductTokens(userId, pendingDeduction, `tts_gen_${providerName}_${charCount}chars`);
+                        console.log(`💰 Deducted ${pendingDeduction} tokens for ${charCount} chars TTS (${providerName}).`);
+                    }
+
+                    res.set('Content-Type', 'audio/mpeg');
+                    res.send(buff);
+                    success = true;
+                    break;
+                } catch (fetchErr) {
+                    console.error("ElevenLabs fetch attempt error:", fetchErr);
+                    attempts++;
+                }
             }
-
-            if (!response.ok) throw new Error(`ElevenLabs Error: ${response.statusText}`);
-
-            const buff = Buffer.from(await response.arrayBuffer());
-            await AudioCache.create({ text, language, voice: voiceId, audioData: buff });
-
-            res.set('Content-Type', 'audio/mpeg');
-            res.send(buff);
-            success = true;
-            break;
         }
 
-        if (!success) throw new Error("All ElevenLabs keys exhausted.");
+        // --- FALLBACK TO OPENAI TTS IF ELEVENLABS FAILS OR HAS NO KEYS ---
+        if (!success) {
+            console.warn("⚠️ ElevenLabs unavailable/failed. Falling back to OpenAI TTS...");
+            try {
+                const openaiVoice = 'alloy';
+                const mp3 = await openai.audio.speech.create({
+                    model: "tts-1",
+                    voice: openaiVoice,
+                    input: text,
+                });
+
+                const buffer = Buffer.from(await mp3.arrayBuffer());
+                await AudioCache.create({ text, language, voice: voiceId, audioData: buffer });
+
+                if (pendingDeduction > 0) {
+                    await deductTokens(userId, pendingDeduction, `tts_gen_OpenAI_fallback_${charCount}chars`);
+                    console.log(`💰 Deducted ${pendingDeduction} tokens for ${charCount} chars TTS (OpenAI Fallback).`);
+                }
+
+                res.set('Content-Type', 'audio/mpeg');
+                res.send(buffer);
+                return;
+            } catch (oaFallbackErr) {
+                console.error("OpenAI Fallback TTS also failed:", oaFallbackErr);
+                throw new Error("All TTS engines failed.");
+            }
+        }
 
     } catch (error) {
         console.error('TTS Error:', error);

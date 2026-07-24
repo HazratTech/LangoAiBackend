@@ -107,11 +107,52 @@ export const getDueReviews = async (req: Request, res: Response): Promise<void> 
         }
 
         // Find items due for review (date <= now)
-        const dueItems = await WordProgress.find({
+        let dueItems = await WordProgress.find({
             userId: user._id,
             language: language || user.targetLanguage || 'Spanish',
             nextReviewDate: { $lte: new Date() }
-        }).limit(20).populate('vocabularyId'); // Limit 20 per session
+        }).limit(20).populate('vocabularyId');
+
+        // Auto-seed if user has fewer than 5 due items to guarantee interactive flashcards
+        if (dueItems.length < 5) {
+            const targetLang = (language as string) || user.targetLanguage || 'Spanish';
+            const nativeLang = user.nativeLanguage || 'English';
+
+            // Find existing vocabulary IDs for this user
+            const existingProgress = await WordProgress.find({
+                userId: user._id,
+                language: targetLang
+            }).select('vocabularyId');
+            const existingIds = existingProgress.map(p => p.vocabularyId);
+
+            // Fetch available global vocab not yet tracked
+            const newVocab = await Vocabulary.find({
+                language: targetLang,
+                nativeLanguage: nativeLang,
+                _id: { $nin: existingIds }
+            }).limit(10);
+
+            if (newVocab.length > 0) {
+                const newProgressDocs = newVocab.map(v => ({
+                    userId: user._id,
+                    vocabularyId: v._id,
+                    word: v.word,
+                    language: targetLang,
+                    nextReviewDate: new Date(),
+                    interval: 0,
+                    easeFactor: 2.5,
+                    streak: 0
+                }));
+                await WordProgress.insertMany(newProgressDocs);
+
+                // Re-fetch due items with populated vocabulary
+                dueItems = await WordProgress.find({
+                    userId: user._id,
+                    language: targetLang,
+                    nextReviewDate: { $lte: new Date() }
+                }).limit(20).populate('vocabularyId');
+            }
+        }
 
         res.status(200).json(dueItems);
     } catch (error) {

@@ -12,27 +12,27 @@ export interface LanguageConfig {
     ttsProvider: 'browser' | 'openai'; // Configurable TTS Source
 }
 
-// Voice ID Constants (ElevenLabs)
+// Voice ID Constants (ElevenLabs Native & High-Quality Voices)
 const VOICES = {
     AUTHORITATIVE: "mRdG9GYEjJmIzqbYTidv", // Sana
-    CLEAR: "21m00Tcm4TlvDq8ikWAM",        // Rachel
-    SOFT: "EXAVITQu4vr4xnSDxMaL",           // Bella
-    INDIAN: "2F1KINpxsttim2WfMbVs",         // Fallback Indian
+    CLEAR: "21m00Tcm4TlvDq8ikWAM",         // Rachel
+    SOFT: "EXAVITQu4vr4xnSDxMaL",          // Bella
+    INDIAN: "2F1KINpxsttim2WfMbVs",        // Fallback Indian
 
-    // Custom Voices
-    HINDI: "FmBhnvP58BK0vz65OOj7",    // Viraj
-    BENGALI: "WiaIVvI1gDL4vT4y7qUU",  // Suman
-    URDU: "9cI5mhBtM4WtQ9Fo6jWQ",     // SARA
-    TAMIL: "xPVEa1fRos3Rlvw7i1XC",    // Ashwin
-    JAPANESE: "GKDaBI8TKSBJVhsCLD6n", // Aiko
-    CHINESE: "gU2KtIu9OZWy3KqiqNj6",  // Lee Ting Ting
-    TURKISH: "dgeCtiGkvIwzoR09qzjl",  // Murat
-    ARABIC: "LXrTqFIgiubkrMkwvOUr",   // Masry
-    INDONESIAN: "i8CJLmX03JoyL7Dl2LaT", // Firman
-    RUSSIAN: "dHAwRJVaEPhU907QLTPW",  // Natalia
-    GERMAN: "lx8LAX2EUAKftVz0Dk5z",   // Juan
-    KOREAN: "bciERhbhQhAIWwvnQA7H",   // Seongmin Yoo
-    ROMANIAN: "GRHbHyXbUO8nF4YexVTa"  // Anca
+    // Custom Native Voices
+    HINDI: "FmBhnvP58BK0vz65OOj7",     // Viraj
+    BENGALI: "WiaIVvI1gDL4vT4y7qUU",   // Suman
+    URDU: "9cI5mhBtM4WtQ9Fo6jWQ",      // SARA
+    TAMIL: "xPVEa1fRos3Rlvw7i1XC",     // Ashwin
+    JAPANESE: "GKDaBI8TKSBJVhsCLD6n",  // Aiko
+    CHINESE: "gU2KtIu9OZWy3KqiqNj6",   // Lee Ting Ting
+    TURKISH: "dgeCtiGkvIwzoR09qzjl",   // Murat
+    ARABIC: "LXrTqFIgiubkrMkwvOUr",    // Masry
+    INDONESIAN: "i8CJLmX03JoyL7Dl2LaT",// Firman
+    RUSSIAN: "dHAwRJVaEPhU907QLTPW",   // Natalia
+    GERMAN: "lx8LAX2EUAKftVz0Dk5z",    // Juan
+    KOREAN: "bciERhbhQhAIWwvnQA7H",    // Seongmin Yoo
+    ROMANIAN: "GRHbHyXbUO8nF4YexVTa"   // Anca
 };
 
 export const LANGUAGES: LanguageConfig[] = [

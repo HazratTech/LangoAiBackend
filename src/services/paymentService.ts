@@ -25,6 +25,7 @@ export interface PlanConfig {
     tokens: number;
     tier: string;
     description: string;
+    interval?: 'monthly' | 'annual';
     razorpayPlanId?: string;
     paypalPlanId?: string;
     displayAmount?: string;
@@ -52,7 +53,8 @@ export const PRICING_TIERS: {
                 amount: 14900,
                 tokens: 350,
                 tier: 'Tier1',
-                description: '350 AI Interactions',
+                interval: 'monthly',
+                description: '350 AI Interactions / month',
                 razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_STANDARD || ''
             },
             {
@@ -61,9 +63,10 @@ export const PRICING_TIERS: {
                 amount: 49900,
                 tokens: 1500,
                 tier: 'Tier2',
-                description: '1,500 AI Interactions',
+                interval: 'monthly',
+                description: '1,500 AI Interactions / month',
                 razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_PRO || ''
-            },
+            }
         ]
     },
     EMERGING_USD: { // South East Asia & Africa (PayPal USD)
@@ -76,7 +79,8 @@ export const PRICING_TIERS: {
                 amount: 199, // $1.99
                 tokens: 350,
                 tier: 'Tier1',
-                description: '350 AI Interactions',
+                interval: 'monthly',
+                description: '350 AI Interactions / month',
                 paypalPlanId: process.env.PAYPAL_PLAN_EMERGING_STANDARD || ''
             },
             {
@@ -85,9 +89,10 @@ export const PRICING_TIERS: {
                 amount: 599, // $5.99
                 tokens: 1500,
                 tier: 'Tier2',
-                description: '1,500 AI Interactions',
+                interval: 'monthly',
+                description: '1,500 AI Interactions / month',
                 paypalPlanId: process.env.PAYPAL_PLAN_EMERGING_PRO || ''
-            },
+            }
         ]
     },
     GLOBAL: {
@@ -100,7 +105,8 @@ export const PRICING_TIERS: {
                 amount: 699, // $6.99
                 tokens: 350,
                 tier: 'Tier1',
-                description: '350 AI Interactions',
+                interval: 'monthly',
+                description: '350 AI Interactions / month',
                 paypalPlanId: process.env.PAYPAL_PLAN_GLOBAL_STANDARD || ''
             },
             {
@@ -109,9 +115,10 @@ export const PRICING_TIERS: {
                 amount: 1299, // $12.99
                 tokens: 1500,
                 tier: 'Tier2',
-                description: '1,500 AI Interactions',
+                interval: 'monthly',
+                description: '1,500 AI Interactions / month',
                 paypalPlanId: process.env.PAYPAL_PLAN_GLOBAL_PRO || ''
-            },
+            }
         ]
     },
     APPLE_INDIA: { // Special Tier for India Apple Users
@@ -124,7 +131,8 @@ export const PRICING_TIERS: {
                 amount: 59900, // ₹599
                 tokens: 350,
                 tier: 'Tier1',
-                description: '350 AI Interactions',
+                interval: 'monthly',
+                description: '350 AI Interactions / month',
                 razorpayPlanId: process.env.RAZORPAY_PLAN_APPLE_STANDARD || ''
             },
             {
@@ -133,9 +141,10 @@ export const PRICING_TIERS: {
                 amount: 129900, // ₹1299
                 tokens: 1500,
                 tier: 'Tier2',
-                description: '1,500 AI Interactions',
+                interval: 'monthly',
+                description: '1,500 AI Interactions / month',
                 razorpayPlanId: process.env.RAZORPAY_PLAN_APPLE_PRO || ''
-            },
+            }
         ]
     }
 };
