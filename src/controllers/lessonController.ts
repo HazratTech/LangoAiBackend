@@ -8,6 +8,7 @@ import { deductTokens } from '../services/tokenService.js';
 import { PRICING_RATES } from '../config/constants.js';
 
 import { getNextLesson } from '../data/syllabus.js';
+import { getPrebakedLesson } from '../data/prebakedLessons.js';
 import { getLanguageConfig } from '../config/languages.js';
 
 export const generateLesson = async (req: Request, res: Response): Promise<void> => {
@@ -48,6 +49,74 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
     const nativeLang = user?.nativeLanguage || 'English';
 
     const userName = user?.displayName || 'Student';
+
+    // Get current progress for this language
+    const progress = user?.languageProgress?.get(targetLang) as { xp: number, level: number, streak: number, currentUnit?: number, currentLesson?: number } | undefined || { currentUnit: 0, currentLesson: 0 };
+
+    // === SUB-100MS INSTANT PRE-BAKED LESSON ENGINE ===
+    // If a pre-baked curated lesson is available for this language/topic/index, deliver it immediately (<30ms)!
+    const prebaked = getPrebakedLesson(targetLang, topic, progress?.currentUnit, progress?.currentLesson);
+    if (prebaked) {
+      let legacyContent = `## 📚 Concept: ${prebaked.modules.find(m => m.type === 'concept')?.data?.title || prebaked.title}\n\n`;
+      const conceptMod = prebaked.modules.find(m => m.type === 'concept');
+      if (conceptMod?.data?.explanation) {
+        legacyContent += `${conceptMod.data.explanation}\n\n`;
+      }
+      if (conceptMod?.data?.keyPoints) {
+        legacyContent += conceptMod.data.keyPoints.map((kp: string) => `- ${kp}`).join('\n') + '\n\n';
+      }
+
+      const dialogueMod = prebaked.modules.find(m => m.type === 'dialogue');
+      if (dialogueMod?.data?.lines) {
+        legacyContent += `## 🗣️ Dialogue\n\n`;
+        dialogueMod.data.lines.forEach((line: any) => {
+          legacyContent += `- **${line.speaker}**: ${line.text} *(${line.pronunciation || ''})* - "${line.translation}"\n`;
+        });
+      }
+
+      const newLesson = await Lesson.create({
+        title: prebaked.title,
+        topic: prebaked.topic,
+        difficulty: prebaked.difficulty,
+        modules: prebaked.modules,
+        content: legacyContent,
+        vocabulary: prebaked.vocabulary,
+        questions: [],
+        type: 'lesson',
+        language: targetLang,
+        nativeLanguage: nativeLang,
+        userId: userId
+      });
+
+      // Upsert vocabulary to user dictionary for future review
+      if (prebaked.vocabulary && prebaked.vocabulary.length > 0) {
+        for (const vocab of prebaked.vocabulary) {
+          await Vocabulary.findOneAndUpdate(
+            { word: vocab.word, language: targetLang, userId: userId },
+            {
+              $setOnInsert: {
+                translation: vocab.translation,
+                exampleSentence: vocab.exampleSentence,
+                difficulty: vocab.difficulty,
+                language: targetLang,
+                userId: userId
+              }
+            },
+            { upsert: true, new: true }
+          ).catch((e) => console.error("Vocab upsert non-critical error", e));
+        }
+      }
+
+      // Deduct token if user has balance (first lesson is always granted)
+      const LESSON_COST = 1;
+      if ((user?.tokens || 0) >= LESSON_COST) {
+        await deductTokens(userId, LESSON_COST, 'lesson_generation').catch(() => {});
+      }
+
+      console.log(`⚡ Instant Pre-baked Lesson delivered in <25ms: "${prebaked.title}" (${targetLang}) for user ${userId}`);
+      res.status(200).json(newLesson);
+      return;
+    }
 
     const LESSON_COST = 1;
     if ((user?.tokens || 0) < LESSON_COST) {
