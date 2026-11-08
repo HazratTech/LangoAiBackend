@@ -51,21 +51,43 @@ export const PRICING_TIERS: {
                 id: 'standard',
                 name: 'Standard Plan',
                 amount: 14900,
-                tokens: 350,
+                tokens: 500,
                 tier: 'Tier1',
                 interval: 'monthly',
-                description: '350 AI Interactions / month',
+                description: '500 AI Practice Credits / month',
                 razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_STANDARD || ''
+            },
+            {
+                id: 'standard-annual',
+                name: 'Standard Plan (Annual)',
+                amount: 118800,
+                tokens: 6000,
+                tier: 'Tier1',
+                interval: 'annual',
+                displayAmount: '99',
+                description: '6,000 AI Credits / year (Save 33%)',
+                razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_STANDARD_ANNUAL || ''
             },
             {
                 id: 'pro',
                 name: 'Pro Power Plan',
                 amount: 49900,
-                tokens: 1500,
+                tokens: 2500,
                 tier: 'Tier2',
                 interval: 'monthly',
-                description: '1,500 AI Interactions / month',
+                description: '2,500 AI Practice Credits / month',
                 razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_PRO || ''
+            },
+            {
+                id: 'pro-annual',
+                name: 'Pro Power Plan (Annual)',
+                amount: 399600,
+                tokens: 30000,
+                tier: 'Tier2',
+                interval: 'annual',
+                displayAmount: '333',
+                description: '30,000 AI Credits / year (Save 33%)',
+                razorpayPlanId: process.env.RAZORPAY_PLAN_EMERGING_PRO_ANNUAL || ''
             }
         ]
     },
@@ -77,21 +99,43 @@ export const PRICING_TIERS: {
                 id: 'standard',
                 name: 'Standard Plan',
                 amount: 199, // $1.99
-                tokens: 350,
+                tokens: 500,
                 tier: 'Tier1',
                 interval: 'monthly',
-                description: '350 AI Interactions / month',
+                description: '500 AI Practice Credits / month',
                 paypalPlanId: process.env.PAYPAL_PLAN_EMERGING_STANDARD || ''
+            },
+            {
+                id: 'standard-annual',
+                name: 'Standard Plan (Annual)',
+                amount: 1548, // $15.48/yr ($1.29/mo)
+                tokens: 6000,
+                tier: 'Tier1',
+                interval: 'annual',
+                displayAmount: '1.29',
+                description: '6,000 AI Credits / year (Save 35%)',
+                paypalPlanId: process.env.PAYPAL_PLAN_EMERGING_STANDARD_ANNUAL || ''
             },
             {
                 id: 'pro',
                 name: 'Pro Power Plan',
                 amount: 599, // $5.99
-                tokens: 1500,
+                tokens: 2500,
                 tier: 'Tier2',
                 interval: 'monthly',
-                description: '1,500 AI Interactions / month',
+                description: '2,500 AI Practice Credits / month',
                 paypalPlanId: process.env.PAYPAL_PLAN_EMERGING_PRO || ''
+            },
+            {
+                id: 'pro-annual',
+                name: 'Pro Power Plan (Annual)',
+                amount: 4788, // $47.88/yr ($3.99/mo)
+                tokens: 30000,
+                tier: 'Tier2',
+                interval: 'annual',
+                displayAmount: '3.99',
+                description: '30,000 AI Credits / year (Save 33%)',
+                paypalPlanId: process.env.PAYPAL_PLAN_EMERGING_PRO_ANNUAL || ''
             }
         ]
     },
@@ -103,21 +147,43 @@ export const PRICING_TIERS: {
                 id: 'standard',
                 name: 'Global Standard',
                 amount: 699, // $6.99
-                tokens: 350,
+                tokens: 500,
                 tier: 'Tier1',
                 interval: 'monthly',
-                description: '350 AI Interactions / month',
+                description: '500 AI Practice Credits / month',
                 paypalPlanId: process.env.PAYPAL_PLAN_GLOBAL_STANDARD || ''
+            },
+            {
+                id: 'standard-annual',
+                name: 'Global Standard (Annual)',
+                amount: 4788, // $47.88/yr ($3.99/mo)
+                tokens: 6000,
+                tier: 'Tier1',
+                interval: 'annual',
+                displayAmount: '3.99',
+                description: '6,000 AI Credits / year (Save 42%)',
+                paypalPlanId: process.env.PAYPAL_PLAN_GLOBAL_STANDARD_ANNUAL || ''
             },
             {
                 id: 'pro',
                 name: 'Global Pro Power',
                 amount: 1299, // $12.99
-                tokens: 1500,
+                tokens: 3000,
                 tier: 'Tier2',
                 interval: 'monthly',
-                description: '1,500 AI Interactions / month',
+                description: '3,000 AI Practice Credits / month',
                 paypalPlanId: process.env.PAYPAL_PLAN_GLOBAL_PRO || ''
+            },
+            {
+                id: 'pro-annual',
+                name: 'Global Pro Power (Annual)',
+                amount: 9588, // $95.88/yr ($7.99/mo)
+                tokens: 36000,
+                tier: 'Tier2',
+                interval: 'annual',
+                displayAmount: '7.99',
+                description: '36,000 AI Credits / year (Save 38%)',
+                paypalPlanId: process.env.PAYPAL_PLAN_GLOBAL_PRO_ANNUAL || ''
             }
         ]
     },
@@ -129,20 +195,20 @@ export const PRICING_TIERS: {
                 id: 'standard',
                 name: 'Standard Plan',
                 amount: 59900, // ₹599
-                tokens: 350,
+                tokens: 500,
                 tier: 'Tier1',
                 interval: 'monthly',
-                description: '350 AI Interactions / month',
+                description: '500 AI Practice Credits / month',
                 razorpayPlanId: process.env.RAZORPAY_PLAN_APPLE_STANDARD || ''
             },
             {
                 id: 'pro',
                 name: 'Pro Power Plan',
                 amount: 129900, // ₹1299
-                tokens: 1500,
+                tokens: 2500,
                 tier: 'Tier2',
                 interval: 'monthly',
-                description: '1,500 AI Interactions / month',
+                description: '2,500 AI Practice Credits / month',
                 razorpayPlanId: process.env.RAZORPAY_PLAN_APPLE_PRO || ''
             }
         ]

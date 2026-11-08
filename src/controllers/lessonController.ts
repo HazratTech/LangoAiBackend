@@ -120,7 +120,7 @@ export const generateLesson = async (req: Request, res: Response): Promise<void>
 
     const LESSON_COST = 1;
     if ((user?.tokens || 0) < LESSON_COST) {
-      res.status(402).json({ error: 'Insufficient tokens', message: 'Insufficient gems to generate a lesson.' });
+      res.status(402).json({ error: 'Insufficient tokens', message: 'Insufficient AI credits to generate a new lesson.' });
       return;
     }
 

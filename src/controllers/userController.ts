@@ -110,24 +110,25 @@ export const getUserStats = async (req: Request, res: Response): Promise<void> =
 
 export const getLeaderboard = async (req: Request, res: Response): Promise<void> => {
     try {
-        const count = await User.countDocuments({});
-        console.log(`[Leaderboard] Total Users in DB: ${count}`);
-
         const topUsers = await User.find({})
-            .sort({ lessonsCompleted: -1 })
-            .limit(10)
-            .select('googleId displayName lessonsCompleted avatarUrl languageProgress'); // Added languageProgress
-
-        console.log(`[Leaderboard] Count Retrieved: ${topUsers.length}`);
+            .limit(30)
+            .select('googleId displayName lessonsCompleted avatarUrl languageProgress targetLanguage currentStreak tier');
 
         const leaderboard = topUsers.map(u => ({
             googleId: u.googleId,
-            displayName: u.displayName || 'Anonymous',
+            displayName: u.displayName || 'Anonymous Learner',
             imageUrl: u.avatarUrl,
-            xp: calculateTotalXP(u) // Consistent calculation
+            targetLanguage: u.targetLanguage || 'Spanish',
+            streak: u.currentStreak || 0,
+            tier: u.tier || 'Free',
+            lessonsCompleted: u.lessonsCompleted || 0,
+            xp: calculateTotalXP(u)
         }));
 
-        res.status(200).json(leaderboard);
+        // Sort descending by total XP
+        leaderboard.sort((a, b) => b.xp - a.xp);
+
+        res.status(200).json(leaderboard.slice(0, 20));
     } catch (error) {
         console.error('Leaderboard Error:', error);
         res.status(500).json({ error: 'Failed to fetch leaderboard' });
@@ -273,7 +274,7 @@ export const adReward = async (req: Request, res: Response): Promise<void> => {
             return;
         }
 
-        // Monitization Rule: 3 Gems per ad
+        // Reward Rule: 3 Credits per ad
         await addTokens(user.googleId as string, 3, 'ad_reward');
 
         // Update tracking
@@ -283,7 +284,7 @@ export const adReward = async (req: Request, res: Response): Promise<void> => {
 
         res.status(200).json({
             success: true,
-            message: 'Ad reward claimed! +3 Gems',
+            message: 'Ad reward claimed! +3 Credits',
             tokens: user.tokens, // Updated balance
             dailyAdCount: user.dailyAdCount
         });
@@ -341,7 +342,7 @@ export const claimReferral = async (req: Request, res: Response): Promise<void> 
         await user.save();
         await referrer.save();
 
-        res.status(200).json({ success: true, message: 'Referral claimed! +20 Gems for both of you.' });
+        res.status(200).json({ success: true, message: 'Referral claimed! +20 Credits for both of you.' });
 
     } catch (error) {
         console.error('Referral Claim Error:', error);

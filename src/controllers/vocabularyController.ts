@@ -35,8 +35,14 @@ export const getVocabulary = async (req: Request, res: Response): Promise<void> 
         const user = await User.findOne({ googleId: userId });
         const nativeLang = user?.nativeLanguage || 'English';
 
-        // Filter by Target Language AND Native Language (Translation)
-        const query: any = { language, nativeLanguage: nativeLang };
+        // Filter by Target Language AND Native Language (Translation, with fallback for untagged items)
+        const query: any = {
+            language,
+            $or: [
+                { nativeLanguage: nativeLang },
+                { nativeLanguage: { $exists: false } }
+            ]
+        };
         if (difficulty) query.difficulty = difficulty;
 
         const vocab = await Vocabulary.find(query).limit(100).sort({ word: 1 });
@@ -128,7 +134,10 @@ export const getDueReviews = async (req: Request, res: Response): Promise<void> 
             // Fetch available global vocab not yet tracked
             const newVocab = await Vocabulary.find({
                 language: targetLang,
-                nativeLanguage: nativeLang,
+                $or: [
+                    { nativeLanguage: nativeLang },
+                    { nativeLanguage: { $exists: false } }
+                ],
                 _id: { $nin: existingIds }
             }).limit(10);
 
