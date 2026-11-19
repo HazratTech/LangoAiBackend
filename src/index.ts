@@ -36,6 +36,14 @@ Sentry.init({
     integrations: profilingIntegrations,
     tracesSampleRate: 1.0,
     profilesSampleRate: 1.0,
+    beforeSend(event, hint) {
+        const error: any = hint.originalException;
+        // Ignore client-side JSON syntax errors caused by bots/scanners sending malformed bodies
+        if (error instanceof SyntaxError && (error as any).status === 400 && 'body' in error) {
+            return null;
+        }
+        return event;
+    }
 });
 
 const app = express();
@@ -160,10 +168,31 @@ app.get("/debug-sentry", function mainHandler(req, res) {
     throw new Error("My first Sentry error!");
 });
 
-// Manual Sentry Error Handler (Works for v8+)
+// 404 Handler for undefined routes
+app.use((req: Request, res: Response) => {
+    res.status(404).json({ error: 'Route not found' });
+});
+
+// Global Error Handler
 app.use((err: any, req: Request, res: Response, next: import('express').NextFunction) => {
-    Sentry.captureException(err);
-    next(err);
+    // 1. Handle malformed JSON sent by clients/scanners (SyntaxError from body-parser)
+    if (err instanceof SyntaxError && (err as any).status === 400 && 'body' in err) {
+        return res.status(400).json({ error: 'Invalid JSON payload' });
+    }
+
+    // 2. Only report 5xx internal server errors to Sentry
+    const statusCode = err.status || err.statusCode || 500;
+    if (statusCode >= 500) {
+        Sentry.captureException(err);
+    }
+
+    if (res.headersSent) {
+        return next(err);
+    }
+
+    res.status(statusCode).json({
+        error: process.env.NODE_ENV === 'production' ? 'Internal server error' : err.message
+    });
 });
 
 app.listen(PORT, () => {
