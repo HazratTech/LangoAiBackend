@@ -1,0 +1,64 @@
+LANGOS AI SOURCE-AVAILABLE NON-COMMERCIAL & ATTRIBUTION LICENSE (v1.0)
+SPDX-License-Identifier: LicenseRef-Langos-Attribution-NonCommercial-1.0
+
+Copyright (c) 2025-2026 Hazrat Ummar Shaikh (https://github.com/ihazratummar)
+All Rights Reserved.
+
+This software and its associated source code, documentation, UI components,
+prompts, curricula, APIs, and assets (collectively, the "Software") are the
+proprietary copyrighted work of Hazrat Ummar Shaikh ("Copyright Holder").
+
+================================================================================
+1. PERMITTED NON-COMMERCIAL USE (ATTRIBUTION REQUIRED)
+================================================================================
+You are granted a limited, non-exclusive, non-transferable, revocable license
+to view, clone, modify, and run the Software locally SOLELY for:
+  - Personal learning and study
+  - Academic or non-commercial research
+  - Local testing and evaluation
+
+Conditioned strictly upon ALL of the following:
+  a) Mandatory Credit / Attribution: Any fork, adaptation, derivative work,
+     screenshot, demo, or documentation that uses or references any portion of
+     this Software MUST visibly credit the original author:
+       "Built with Langos AI by Hazrat Ummar Shaikh (https://github.com/ihazratummar)"
+  b) Preservation of Notices: You MUST retain all copyright headers, this
+     LICENSE file, and the NOTICE file intact in all copies, forks, or
+     substantial portions of the Software.
+
+================================================================================
+2. PROHIBITED PRODUCTION & COMMERCIAL USE (PAID LICENSE REQUIRED)
+================================================================================
+You may NOT, without purchasing a separate written Commercial / Production
+License from the Copyright Holder:
+  a) Deploy, host, or operate the Software (or any derivative work) in any
+     public or private production environment serving end users, students,
+     clients, or third parties.
+  b) Use the Software for any commercial purpose, including but not limited to:
+     SaaS products, paid subscriptions, ad-supported websites or apps, client
+     freelance/agency deliverables, commercial training datasets, or internal
+     business operations.
+  c) Sell, sublicense, rent, lease, or distribute the Software (or modified
+     versions thereof) for monetary compensation or commercial advantage.
+  d) Remove, obscure, or alter any copyright notice, SPDX identifier, or
+     attribution marker within the source code or user interface.
+
+================================================================================
+3. PURCHASING PRODUCTION / COMMERCIAL RIGHTS
+================================================================================
+To obtain a Commercial / Production License, white-label rights, or full
+ownership transfer, contact the Copyright Holder prior to deployment:
+
+  Author / Copyright Holder: Hazrat Ummar Shaikh
+  GitHub: https://github.com/ihazratummar
+  Frontend Repository: https://github.com/ihazratummar/LangoAiWeb
+  Backend Repository: https://github.com/ihazratummar/LangoAiBackend
+
+================================================================================
+4. NO WARRANTY & LIMITATION OF LIABILITY
+================================================================================
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING
+FROM THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

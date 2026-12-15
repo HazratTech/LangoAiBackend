@@ -1,3 +1,10 @@
+/**
+ * SPDX-License-Identifier: LicenseRef-Langos-Attribution-NonCommercial-1.0
+ * Copyright (c) 2025-2026 Hazrat Ummar Shaikh. All Rights Reserved.
+ * Non-commercial / educational use requires visible attribution.
+ * Production or commercial use requires a purchased license (see LICENSE).
+ */
+
 import swaggerAutogen from 'swagger-autogen';
 
 const doc = {
@@ -6,11 +13,16 @@ const doc = {
         description: 'Automatically generated API documentation for Lango Engine.',
         version: '1.0.0',
         contact: {
-            name: "API Support",
-            email: "support@langos.top"
+            name: "Hazrat Ummar Shaikh",
+            email: process.env.SUPPORT_EMAIL || "support@example.com",
+            url: "https://github.com/ihazratummar"
+        },
+        license: {
+            name: "Langos Non-Commercial & Attribution License 1.0 (Commercial License Required for Production)",
+            url: "https://github.com/ihazratummar/LangoAiBackend/blob/main/LICENSE"
         }
     },
-    host: 'localhost:5001',
+    host: process.env.API_HOST || 'localhost:5001',
     basePath: '/api',
     schemes: ['http', 'https'],
     consumes: ['application/json'],

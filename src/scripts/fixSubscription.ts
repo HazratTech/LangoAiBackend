@@ -1,3 +1,9 @@
+/**
+ * SPDX-License-Identifier: LicenseRef-Langos-Attribution-NonCommercial-1.0
+ * Copyright (c) 2025-2026 Hazrat Ummar Shaikh. All Rights Reserved.
+ * Non-commercial / educational use requires visible attribution.
+ * Production or commercial use requires a purchased license (see LICENSE).
+ */
 
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -9,9 +15,9 @@ dotenv.config({ path: path.join(process.cwd(), '.env') });
 
 const fixSubscription = async () => {
     try {
-        console.log("Connecting to DB...", process.env.MONGO_URI);
+        console.log("Connecting to DB...");
         await mongoose.connect(process.env.MONGO_URI || '', {
-            dbName: 'wiseowl_db'
+            dbName: process.env.DB_NAME || 'langos_dev'
         });
 
         // Find the most recent user or a specific one

@@ -1,9 +1,16 @@
 {
   "name": "server",
   "version": "1.0.0",
-  "description": "",
+  "description": "Langos AI - Express/TypeScript backend API for AI language tutoring, SRS, voice TTS/STT, and billing.",
   "type": "module",
   "main": "index.js",
+  "author": "Hazrat Ummar Shaikh <https://github.com/ihazratummar>",
+  "license": "SEE LICENSE IN LICENSE",
+  "homepage": "https://github.com/ihazratummar/LangoAiBackend",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ihazratummar/LangoAiBackend.git"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",

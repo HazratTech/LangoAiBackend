@@ -1,3 +1,10 @@
+/**
+ * SPDX-License-Identifier: LicenseRef-Langos-Attribution-NonCommercial-1.0
+ * Copyright (c) 2025-2026 Hazrat Ummar Shaikh. All Rights Reserved.
+ * Non-commercial / educational use requires visible attribution.
+ * Production or commercial use requires a purchased license (see LICENSE).
+ */
+
 import express, { type Request, type Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -11,8 +18,8 @@ dotenv.config();
 
 connectDB();
 
-if (!process.env.GROK_API_KEY) {
-    console.error("⚠️  WARNING: GROK_API_KEY is missing in server/.env. AI features will fail.");
+if (!process.env.OPENAI_API_KEY) {
+    console.error("⚠️  WARNING: OPENAI_API_KEY is missing in server/.env. AI features will fail.");
 }
 
 // Sentry Imports
@@ -55,26 +62,42 @@ const PORT = process.env.PORT || 5001;
 import { enforceOrigin } from './middleware/security.js';
 import { requireAuth } from './middleware/auth.js';
 
-const allowedOrigins = [
-    'http://localhost:3000',
-    'https://langos.top',
-    'https://www.langos.top',
-    'https://api.langos.top' // Self-origin
-];
+const configuredOrigins = (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+
+const envUrls = [process.env.APP_URL, process.env.CLIENT_URL, process.env.API_URL]
+    .filter((u): u is string => Boolean(u))
+    .map((u) => u.trim().replace(/\/$/, ''));
+
+const allowedOrigins = Array.from(
+    new Set([
+        'http://localhost:3000',
+        ...configuredOrigins,
+        ...envUrls,
+    ])
+);
+
+const allowedOriginDomain = (process.env.ALLOWED_ORIGIN_DOMAIN || '').trim().replace(/^\.+/, '');
+const allowedDomainRegex = allowedOriginDomain
+    ? new RegExp(`^https?:\\/\\/([a-zA-Z0-9-]+\\.)?${allowedOriginDomain.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
+    : null;
 
 app.use(cors({
     origin: function (origin, callback) {
         // Allow requests with no origin (like mobile apps or curl requests)
         if (!origin) return callback(null, true);
 
-        // Check against static list
-        if (allowedOrigins.indexOf(origin) !== -1) {
+        const normalizedOrigin = origin.replace(/\/$/, '');
+
+        // Check against configured origins list
+        if (allowedOrigins.includes(normalizedOrigin)) {
             return callback(null, true);
         }
 
-        // Allow any subdomain of langos.top (e.g. preview builds, or if www/api logic changes)
-        // Also allows http for testing if needed, though strictly we prefer https in prod
-        if (/^https?:\/\/([a-zA-Z0-9-]+\.)?langos\.top$/.test(origin)) {
+        // Allow configured subdomains (if ALLOWED_ORIGIN_DOMAIN is set)
+        if (allowedDomainRegex && allowedDomainRegex.test(normalizedOrigin)) {
             return callback(null, true);
         }
 
@@ -101,6 +124,11 @@ app.use(helmet({
 }));
 app.use(morgan('dev'));
 app.use(express.json());
+app.use((_req, res, next) => {
+    res.setHeader('X-Copyright', 'Copyright (c) 2025-2026 Hazrat Ummar Shaikh');
+    res.setHeader('X-License', 'LicenseRef-Langos-Attribution-NonCommercial-1.0');
+    next();
+});
 
 
 // Routes
@@ -197,5 +225,4 @@ app.use((err: any, req: Request, res: Response, next: import('express').NextFunc
 
 app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
-    console.log("🛑 SERVER VERSION: VOICE SECURITY BYPASS ACTIVE 🛑");
 });

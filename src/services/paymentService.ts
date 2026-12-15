@@ -1,3 +1,10 @@
+/**
+ * SPDX-License-Identifier: LicenseRef-Langos-Attribution-NonCommercial-1.0
+ * Copyright (c) 2025-2026 Hazrat Ummar Shaikh. All Rights Reserved.
+ * Non-commercial / educational use requires visible attribution.
+ * Production or commercial use requires a purchased license (see LICENSE).
+ */
+
 import Razorpay from 'razorpay';
 import geoip from 'geoip-lite';
 import crypto from 'crypto';
@@ -368,13 +375,6 @@ export const verifyRazorpaySignature = (orderId: string, paymentId: string, sign
         .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET || '')
         .update(text.toString())
         .digest("hex");
-
-    console.log("Verify Sig Debug:");
-    console.log("OrderId:", orderId);
-    console.log("PaymentId:", paymentId);
-    console.log("Secret (Len):", (process.env.RAZORPAY_KEY_SECRET || '').length);
-    console.log("Generated:", generated_signature);
-    console.log("Received :", signature);
 
     return generated_signature === signature;
 };

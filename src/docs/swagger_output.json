@@ -5,8 +5,13 @@
     "description": "Automatically generated API documentation for Lango Engine.",
     "version": "1.0.0",
     "contact": {
-      "name": "API Support",
-      "email": "support@langos.top"
+      "name": "Hazrat Ummar Shaikh",
+      "email": "support@example.com",
+      "url": "https://github.com/ihazratummar"
+    },
+    "license": {
+      "name": "Langos Non-Commercial & Attribution License 1.0 (Commercial License Required for Production)",
+      "url": "https://github.com/ihazratummar/LangoAiBackend/blob/main/LICENSE"
     }
   },
   "servers": [

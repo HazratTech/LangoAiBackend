@@ -1,3 +1,9 @@
+/**
+ * SPDX-License-Identifier: LicenseRef-Langos-Attribution-NonCommercial-1.0
+ * Copyright (c) 2025-2026 Hazrat Ummar Shaikh. All Rights Reserved.
+ * Non-commercial / educational use requires visible attribution.
+ * Production or commercial use requires a purchased license (see LICENSE).
+ */
 
 import fetch from 'node-fetch';
 import { PRICING_TIERS } from './paymentService.js';
@@ -56,6 +62,8 @@ export async function ensurePayPalProduct() {
         if (check.ok) return productId;
     } catch (e) { }
 
+    const appUrl = (process.env.APP_URL || process.env.CLIENT_URL || 'http://localhost:3000').replace(/\/$/, '');
+
     // Create
     console.log("Creating PayPal Product...");
     const response = await fetch(`${PAYPAL_API_BASE}/v1/catalogs/products`, {
@@ -71,8 +79,8 @@ export async function ensurePayPalProduct() {
             description: "Premium access to AI Language Learning",
             type: "SERVICE",
             category: "SOFTWARE",
-            image_url: "https://langos.top/logo.png",
-            home_url: "https://langos.top"
+            image_url: `${appUrl}/logo.png`,
+            home_url: appUrl
         })
     });
 
